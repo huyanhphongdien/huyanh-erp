@@ -8,6 +8,7 @@
 import { supabase } from '../../lib/supabase'
 import { compressImage } from '../../lib/imageCompress'
 import { dichLoiHeThong } from '../../utils/dichLoiHeThong'
+import { fmtDateTime } from '../../utils/format'
 import { RAW_PHOTO_KIND_LABELS as RAW_PHOTO_KIND_LABELS_CHUNG } from './raw.types'
 
 export type RawPhotoKind = 'toan_canh' | 'man_hinh_can' | 'bo_sung'
@@ -29,6 +30,20 @@ export interface RawPhoto {
 
 /** Cùng MỘT bản với raw.types (trước chép tay 2 nơi) — giữ tên export cũ làm alias. */
 export const RAW_PHOTO_KIND_LABELS = RAW_PHOTO_KIND_LABELS_CHUNG as Record<RawPhotoKind, string>
+
+// Ảnh lấy từ thư viện (không chụp tại chỗ) được đánh dấu ở cột note để người ký biết — taken_at luôn là giờ tải lên.
+const NOTE_THU_VIEN = 'Từ thư viện'
+
+export const laAnhThuVien = (p: { note?: string | null }) => !!p.note?.startsWith(NOTE_THU_VIEN)
+
+/** Máy cảm ứng thì <input capture> mở thẳng camera; máy tính bỏ qua capture → luôn là chọn tệp. */
+export const coCameraTaiCho = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches
+
+function noteThuVien(file: File): string {
+  // Ngày của tệp gốc (đọc TRƯỚC khi nén). Một số máy trả giờ lúc chọn, nên chỉ ghi khi cũ hơn hẳn.
+  const cu = file.lastModified && Date.now() - file.lastModified > 10 * 60 * 1000
+  return cu ? `${NOTE_THU_VIEN} · tệp ngày ${fmtDateTime(new Date(file.lastModified))}` : NOTE_THU_VIEN
+}
 
 function getGps(timeoutMs = 4000): Promise<{ lat: number; lng: number } | null> {
   return new Promise((resolve) => {
@@ -59,7 +74,8 @@ export const rawPhotoService = {
   },
 
   /** Chụp / chọn ảnh → nén → tải lên → ghi dòng. facilityCode chỉ để xếp thư mục. */
-  async upload(file: File, opts: { refType: RawPhotoRefType; refId: string; kind: RawPhotoKind; facilityCode?: string; note?: string }): Promise<RawPhoto> {
+  async upload(file: File, opts: { refType: RawPhotoRefType; refId: string; kind: RawPhotoKind; facilityCode?: string; note?: string; fromLibrary?: boolean }): Promise<RawPhoto> {
+    const note = opts.note ?? (opts.fromLibrary ? noteThuVien(file) : null)
     const compressed = await compressImage(file, { maxDim: 1600, quality: 0.72 })
     const now = new Date()
     const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
@@ -76,7 +92,7 @@ export const rawPhotoService = {
     }
     const { data, error } = await supabase.from('raw_photos').insert({
       ref_type: opts.refType, ref_id: opts.refId, kind: opts.kind, storage_path: path, public_url: publicUrl,
-      taken_at: now.toISOString(), gps_lat: gps?.lat ?? null, gps_lng: gps?.lng ?? null, taken_by: takenBy, note: opts.note ?? null,
+      taken_at: now.toISOString(), gps_lat: gps?.lat ?? null, gps_lng: gps?.lng ?? null, taken_by: takenBy, note,
     }).select('*').single()
     if (error) throw error
     return data as RawPhoto

@@ -2,11 +2,11 @@
 // RawPhotoTiles — 3 ô ảnh chứng từ (toàn cảnh*, màn hình cân*, bổ sung)
 // File: src/components/wms/RawPhotoTiles.tsx
 // Không dùng antd để chạy được cả màn mobile (.ops-*) lẫn desktop.
-// Chụp bằng <input type="file" capture="environment"> → rawPhotoService.upload.
+// Chạm ô = <input capture> mở camera; điện thoại có thêm nút "Thư viện" (input không capture) → rawPhotoService.upload.
 // ============================================================================
 
 import { useRef, useState } from 'react'
-import { rawPhotoService, RAW_PHOTO_KIND_LABELS, type RawPhoto, type RawPhotoKind, type RawPhotoRefType } from '../../services/wms/rawPhotoService'
+import { rawPhotoService, laAnhThuVien, coCameraTaiCho, RAW_PHOTO_KIND_LABELS, type RawPhoto, type RawPhotoKind, type RawPhotoRefType } from '../../services/wms/rawPhotoService'
 import { dichLoiHeThong } from '../../utils/dichLoiHeThong'
 
 const KINDS: RawPhotoKind[] = ['toan_canh', 'man_hinh_can', 'bo_sung']
@@ -27,13 +27,15 @@ export default function RawPhotoTiles({ refType, refId, photos, required = ['toa
   const [busy, setBusy] = useState<RawPhotoKind | null>(null)
   const [err, setErr] = useState<string | null>(null)
 
-  const pick = async (kind: RawPhotoKind, files: FileList | null) => {
-    const f = files?.[0]
+  const camera = coCameraTaiCho()
+
+  const pick = async (kind: RawPhotoKind, el: HTMLInputElement, fromLibrary: boolean) => {
+    const f = el.files?.[0]
     if (!f) return
     setBusy(kind); setErr(null)
-    try { await rawPhotoService.upload(f, { refType, refId, kind, facilityCode }); onChange() }
+    try { await rawPhotoService.upload(f, { refType, refId, kind, facilityCode, fromLibrary }); onChange() }
     catch (e: any) { setErr(dichLoiHeThong(e, 'Tải ảnh thất bại')) }
-    finally { setBusy(null); const el = inputs.current[kind]; if (el) el.value = '' }
+    finally { setBusy(null); el.value = '' }
   }
 
   return (
@@ -64,10 +66,17 @@ export default function RawPhotoTiles({ refType, refId, photos, required = ['toa
               <div style={{ fontSize: 11, lineHeight: 1.3 }}>
                 <b>{KINDS.indexOf(kind) + 1} · {RAW_PHOTO_KIND_LABELS[kind]}</b>{isReq && <span style={{ color: '#B91C1C' }}> *</span>}
                 <div style={{ color: last ? '#15803D' : missing ? '#B91C1C' : '#6B7280' }}>
-                  {last ? `${new Date(last.taken_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} · đã chụp` : isReq ? 'chưa chụp' : 'tùy chọn'}
+                  {last ? `${new Date(last.taken_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} · ${laAnhThuVien(last) ? 'từ thư viện' : 'đã chụp'}` : isReq ? 'chưa chụp' : 'tùy chọn'}
                 </div>
               </div>
-              <input ref={(el) => { inputs.current[kind] = el }} type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={(e) => pick(kind, e.target.files)} />
+              <input ref={(el) => { inputs.current[kind] = el }} type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={(e) => pick(kind, e.currentTarget, !camera)} />
+              {camera && !disabled && (
+                <>
+                  <button type="button" disabled={busy !== null} onClick={() => inputs.current[`lib_${kind}`]?.click()} aria-label={`Chọn ảnh ${RAW_PHOTO_KIND_LABELS[kind]} từ thư viện`}
+                    style={{ minHeight: 36, border: '1px dashed #9CA3AF', borderRadius: 8, background: '#FFFFFF', color: '#4B5563', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Thư viện</button>
+                  <input ref={(el) => { inputs.current[`lib_${kind}`] = el }} type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => pick(kind, e.currentTarget, true)} />
+                </>
+              )}
             </div>
           )
         })}

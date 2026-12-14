@@ -416,7 +416,7 @@ export default function KhoMixIssue() {
 
   // ── DÒNG THỜI GIAN phiếu ──
   const thumbs = (list: RawPhoto[]) => list.filter((p) => p.public_url).map((p) => (
-    <button key={p.id} type="button" className="kmx-thumb" aria-label={`Xem ảnh ${p.kind}`} onClick={() => setBig({ src: p.public_url!, cap: `${p.kind === 'toan_canh' ? 'Toàn cảnh' : p.kind === 'man_hinh_can' ? 'Màn hình cân' : 'Bổ sung'} · ${fmtDt(p.taken_at)}` })}><img src={p.public_url!} alt="" /></button>
+    <button key={p.id} type="button" className="kmx-thumb" aria-label={`Xem ảnh ${p.kind}`} onClick={() => setBig({ src: p.public_url!, cap: `${p.kind === 'toan_canh' ? 'Toàn cảnh' : p.kind === 'man_hinh_can' ? 'Màn hình cân' : 'Bổ sung'} · ${fmtDt(p.taken_at)}${p.note ? ` · ${p.note}` : ''}` })}><img src={p.public_url!} alt="" /></button>
   ))
   const chip = STATUS_CHIP[st]
   const qsDot = st === 'cancelled' ? 'red' : i.qc_confirmed_at ? 'done' : st === 'submitted' ? 'now' : 'todo'

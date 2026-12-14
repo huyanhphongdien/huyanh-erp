@@ -3,8 +3,8 @@
 // tự nhận ca theo chấm công / giờ, ô ảnh kiểu mockup, hộp xem ảnh to, icon.
 // File: src/pages/mobile/kho/khoMixUtil.tsx
 // ============================================================================
-import { useRef, useState, type ReactNode } from 'react'
-import { rawPhotoService, type RawPhoto, type RawPhotoKind, type RawPhotoRefType } from '../../../services/wms/rawPhotoService'
+import { Fragment, useRef, useState, type ReactNode } from 'react'
+import { rawPhotoService, laAnhThuVien, coCameraTaiCho, type RawPhoto, type RawPhotoKind, type RawPhotoRefType } from '../../../services/wms/rawPhotoService'
 import { getActiveShifts, getTodayAttendanceRows, type OpsShiftOption } from '../../../services/opsService'
 
 export function newUuid(): string {
@@ -60,6 +60,7 @@ export const I = {
   lines: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12h18M3 6h18M3 18h18" /></svg>,
   doc: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6M8 13h8M8 17h5" /></svg>,
   intake: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16v13H4z" /><path d="M12 3v9M8 8l4 4 4-4" /></svg>,
+  image: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" /></svg>,
   chev: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9CA3AF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>,
 }
 
@@ -95,21 +96,26 @@ export interface KmxPhotoTilesProps {
   onError?: (msg: string) => void
 }
 
-/** 2 ô ảnh to (toàn cảnh, màn hình cân) + nút ảnh bổ sung — theo mockup; chạm ô đã chụp = chụp lại */
+/** 2 ô ảnh to (toàn cảnh, màn hình cân) + nút ảnh bổ sung — theo mockup; chạm ô = mở camera, nút "Thư viện" = chọn ảnh có sẵn */
 export function KmxPhotoTiles({ refType, refId, photos, facilityCode, disabled, required = ['toan_canh', 'man_hinh_can'], labels, onChange, onError }: KmxPhotoTilesProps) {
   const inputs = useRef<Record<string, HTMLInputElement | null>>({})
   const [busy, setBusy] = useState<RawPhotoKind | null>(null)
   const kinds: ('toan_canh' | 'man_hinh_can')[] = ['toan_canh', 'man_hinh_can']
+  const all: RawPhotoKind[] = [...kinds, 'bo_sung']
   const lab = { toan_canh: labels?.toan_canh || 'Toàn cảnh đống hàng', man_hinh_can: labels?.man_hinh_can || 'Màn hình cân' }
   const extra = photos.filter((p) => p.kind === 'bo_sung')
 
-  const pick = async (kind: RawPhotoKind, files: FileList | null) => {
-    const f = files?.[0]; if (!f) return
+  const pick = async (kind: RawPhotoKind, el: HTMLInputElement, fromLibrary: boolean) => {
+    const f = el.files?.[0]; if (!f) return
     setBusy(kind)
-    try { await rawPhotoService.upload(f, { refType, refId, kind, facilityCode }); onChange() }
+    try { await rawPhotoService.upload(f, { refType, refId, kind, facilityCode, fromLibrary }); onChange() }
     catch (e: any) { onError?.(e?.message || 'Tải ảnh thất bại') }
-    finally { setBusy(null); const el = inputs.current[kind]; if (el) el.value = '' }
+    finally { setBusy(null); el.value = '' }
   }
+  const open = (key: string) => inputs.current[key]?.click()
+  const libBtn = (kind: RawPhotoKind, ten: string) => (
+    <button type="button" className="kmx-ph-add" disabled={busy !== null} onClick={() => open(`lib_${kind}`)} aria-label={`Chọn ảnh ${ten} từ thư viện`}>{I.image}Thư viện</button>
+  )
 
   return (
     <>
@@ -118,22 +124,31 @@ export function KmxPhotoTiles({ refType, refId, photos, facilityCode, disabled, 
           const mine = photos.filter((p) => p.kind === kind); const last = mine[mine.length - 1]
           const miss = required.includes(kind) && !last
           return (
-            <button key={kind} type="button" className={`kmx-ph${last ? ' done' : miss ? ' miss' : ''}`} disabled={disabled || busy !== null} onClick={() => inputs.current[kind]?.click()}
-              aria-label={`Ảnh ${idx + 1} ${lab[kind]}${last ? ', đã chụp, bấm để chụp lại' : ', chưa chụp, bấm để chụp'}`}>
-              <span className="img" style={{ color: miss ? '#B91C1C' : '#6B7280' }}>{last?.public_url ? <img src={last.public_url} alt="" /> : I.camera}</span>
-              <span className="cap">{idx + 1} · {lab[kind]}<small>{last ? `${new Date(last.taken_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} · đã chụp` : miss ? 'Chạm để chụp' : 'tùy chọn'}</small></span>
-              {busy === kind && <span className="busy">đang tải…</span>}
-              <input ref={(el) => { inputs.current[kind] = el }} type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={(e) => pick(kind, e.target.files)} />
-            </button>
+            <div key={kind} className="kmx-ph-col">
+              <button type="button" className={`kmx-ph${last ? ' done' : miss ? ' miss' : ''}`} disabled={disabled || busy !== null} onClick={() => open(`cam_${kind}`)}
+                aria-label={`Ảnh ${idx + 1} ${lab[kind]}${last ? ', đã có, bấm để chụp lại' : ', chưa có, bấm để chụp'}`}>
+                <span className="img" style={{ color: miss ? '#B91C1C' : '#6B7280' }}>{last?.public_url ? <img src={last.public_url} alt="" /> : I.camera}</span>
+                <span className="cap">{idx + 1} · {lab[kind]}<small>{last ? `${new Date(last.taken_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} · ${laAnhThuVien(last) ? 'từ thư viện' : 'đã chụp'}` : miss ? 'Chạm để chụp' : 'tùy chọn'}</small></span>
+                {busy === kind && <span className="busy">đang tải…</span>}
+              </button>
+              {!disabled && libBtn(kind, lab[kind])}
+            </div>
           )
         })}
       </div>
       {!disabled && (
-        <button type="button" className="kmx-ph-add" disabled={busy !== null} onClick={() => inputs.current.bo_sung?.click()}>{I.plus}{busy === 'bo_sung' ? 'đang tải…' : `Thêm ảnh bổ sung (tùy chọn)${extra.length ? ` · đã có ${extra.length}` : ''}`}
-          <input ref={(el) => { inputs.current.bo_sung = el }} type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={(e) => pick('bo_sung', e.target.files)} />
-        </button>
+        <div className="kmx-ph-row">
+          <button type="button" className="kmx-ph-add" disabled={busy !== null} onClick={() => open('cam_bo_sung')}>{I.plus}{busy === 'bo_sung' ? 'đang tải…' : `Thêm ảnh bổ sung${extra.length ? ` · đã có ${extra.length}` : ''}`}</button>
+          {libBtn('bo_sung', 'bổ sung')}
+        </div>
       )}
       {disabled && extra.length > 0 && <span className="kmx-sm">{extra.length} ảnh bổ sung</span>}
+      {!disabled && all.map((kind) => (
+        <Fragment key={kind}>
+          <input ref={(el) => { inputs.current[`cam_${kind}`] = el }} type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={(e) => pick(kind, e.currentTarget, !coCameraTaiCho())} />
+          <input ref={(el) => { inputs.current[`lib_${kind}`] = el }} type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => pick(kind, e.currentTarget, true)} />
+        </Fragment>
+      ))}
     </>
   )
 }

@@ -133,7 +133,7 @@ export default function KhoMixSign() {
               </div>
               <div className="kmx-col" style={{ gap: 6 }}>
                 <span className="kmx-lbl">{outs.length + rets.length} ảnh{i.dung_het ? ` · dùng hết, bì ${i.return_pallet_kg ?? '?'} kg` : ''} · chạm để xem to</span>
-                <PhotoStrip out={outs} ret={rets} onOpen={(p, cap) => setBig({ src: p.public_url!, cap: `${cap} · ${fmtDt(p.taken_at)}` })} />
+                <PhotoStrip out={outs} ret={rets} onOpen={(p, cap) => setBig({ src: p.public_url!, cap: `${cap} · ${fmtDt(p.taken_at)}${p.note ? ` · ${p.note}` : ''}` })} />
               </div>
               <span className="kmx-sm">{i.return_name ? `Trả: ${i.return_name}` : ''}{i.submitted_name ? ` · QS ${i.submitted_name} ký ${hm(i.submitted_at)}` : ''}{i.qc_confirmed_name ? ` · QC ${i.qc_confirmed_name} duyệt ${hm(i.qc_confirmed_at)}` : ''}{i.handover_to_next ? ' · bàn giao ca sau' : ''}</span>
               {i.thieu_anh && i.status === 'returned' && <div className="kmx-note red" style={{ padding: '8px 10px' }}>{I.info}<span>Thiếu ảnh bắt buộc, mở phiếu để chụp bổ sung rồi mới ký được.</span></div>}

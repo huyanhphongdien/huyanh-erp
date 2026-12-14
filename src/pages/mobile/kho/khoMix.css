@@ -163,6 +163,11 @@
 .kmx-ph .cap small { font-size: 11px; font-weight: 600; color: #6B7280; }
 .kmx-ph.done .cap small { color: #15803D; } .kmx-ph.miss .cap small { color: #B91C1C; font-weight: 700; }
 .kmx-ph .busy { position: absolute; inset: 0; background: rgba(255,255,255,.75); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #0D2E25; }
+.kmx-ph-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.kmx-ph-col .kmx-ph { flex: 1; }
+.kmx-ph-row { display: flex; gap: 8px; }
+.kmx-ph-row .kmx-ph-add { flex: 1; min-width: 0; width: auto; }
+.kmx-ph-row .kmx-ph-add:last-child { flex: none; padding: 0 14px; }
 .kmx-ph-add { height: 44px; border: 1px dashed #9CA3AF; border-radius: 10px; background: #fff; font: inherit; font-size: 13px; font-weight: 600; color: #4B5563; display: flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; width: 100%; }
 .kmx-lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.92); z-index: 60; display: flex; align-items: center; justify-content: center; border: 0; padding: 0; cursor: zoom-out; width: 100%; }
 .kmx-lightbox img { max-width: 100%; max-height: 100%; object-fit: contain; }

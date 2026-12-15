@@ -9,6 +9,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { Button, Card } from '../../components/ui';
 import { dichLoiAuth } from '../../utils/dichLoiAuth';
 import logoImg from '../../assets/logo.png';
+import { loginToEmail } from '../../lib/guardLogin';
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -43,7 +44,8 @@ export function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     clearError();
-    await login({ email, password });
+    // Bảo vệ gõ số điện thoại thay cho email
+    await login({ email: loginToEmail(email), password });
   };
 
   return (
@@ -62,14 +64,16 @@ export function LoginPage() {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1">
-              Email
+              Email hoặc số điện thoại
             </label>
             <input
               id="email"
               name="email"
-              type="email"
-              autoComplete="email"
-              placeholder="email@company.com"
+              type="text"
+              inputMode="email"
+              autoCapitalize="none"
+              autoComplete="username"
+              placeholder="email@company.com · 0912345678"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required

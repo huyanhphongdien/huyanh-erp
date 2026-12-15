@@ -32,7 +32,8 @@ export default function OpsQrScanner({
   hint = 'Hoặc gõ mã trên tem (vd HA-LL-01)',
   placeholder = 'HA-…',
 }: {
-  onDetect: (code: string) => void
+  /** goTay = true khi người dùng tự gõ mã (không đọc từ camera) */
+  onDetect: (code: string, goTay?: boolean) => void
   onClose: () => void
   /** tiêu đề thanh trên (mặc định: tem máy) */
   title?: string
@@ -141,7 +142,7 @@ export default function OpsQrScanner({
         <div style={{ fontSize: 12, opacity: .7, marginBottom: 6 }}>{hint}</div>
         <div style={{ display: 'flex', gap: 8 }}>
           <input style={S.input} value={manual} onChange={e => setManual(e.target.value)} placeholder={placeholder} autoCapitalize="characters" aria-label={hint} />
-          <button onClick={() => { const c = parseEquipCode(manual); if (c) onDetect(c) }} disabled={!manual.trim()}
+          <button onClick={() => { const c = parseEquipCode(manual); if (c) onDetect(c, true) }} disabled={!manual.trim()}
             style={{ border: 0, borderRadius: 12, padding: '0 18px', background: '#52C41A', color: '#06210A', fontWeight: 800, fontSize: 14, cursor: 'pointer', opacity: manual.trim() ? 1 : .5 }}>Đi</button>
         </div>
       </div>

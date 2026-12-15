@@ -1,0 +1,35 @@
+/* Bổ sung cho app bảo vệ — nền tảng dùng lại opsTheme.css (.ops-*), màu lấy từ biến của .ops-root */
+.pt-body { padding-bottom: calc(76px + max(env(safe-area-inset-bottom), 16px)); }
+.pt-instr { font-size: 13px; color: var(--ink-2); margin: 4px 0 6px; white-space: pre-line; }
+.pt-warn { color: var(--amber); font-weight: 700; }
+.pt-input { width: 100%; font: inherit; font-size: 15px; padding: 10px 11px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surf); color: var(--ink); margin-bottom: 10px; }
+.pt-input:focus-visible, .ops-root button:focus-visible { outline: 2px solid var(--lime-d); outline-offset: 2px; }
+.pt-big { padding: 16px; font-size: 16px; flex: 0 0 auto; }
+.ops-btn.o.pt-danger { color: var(--red); border-color: var(--red); flex: 0 0 auto; }
+.pt-photos { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.pt-thumb { position: relative; width: 76px; height: 76px; }
+.pt-thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 12px; }
+.pt-thumb button { position: absolute; top: -6px; right: -6px; width: 26px; height: 26px; border-radius: 50%; border: 0; background: var(--red); color: #fff; font-size: 12px; cursor: pointer; }
+.pt-add { width: 76px; height: 76px; border-radius: 12px; border: 1.5px dashed var(--ink-3); background: transparent; color: var(--ink-2); font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; display: grid; place-content: center; justify-items: center; gap: 2px; }
+.pt-add span { font-size: 22px; }
+.pt-chips { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
+.pt-chip { font: inherit; font-size: 13px; font-weight: 650; padding: 9px 12px; border-radius: 20px; border: 1.5px solid var(--line); background: var(--surf); color: var(--ink-2); cursor: pointer; }
+.pt-chip.on { border-color: var(--red); background: var(--red-bg); color: var(--red); }
+.pt-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-bottom: 12px; }
+.pt-seg button { font: inherit; font-size: 13px; font-weight: 700; padding: 10px 4px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surf); color: var(--ink-2); cursor: pointer; }
+.pt-seg button.on.thap { background: var(--line); color: var(--ink); border-color: var(--ink-3); }
+.pt-seg button.on.trung_binh { background: var(--amber-bg); color: var(--amber); border-color: var(--amber); }
+.pt-seg button.on.nghiem_trong { background: var(--red); color: #fff; border-color: var(--red); }
+.pt-banner { display: flex; align-items: center; gap: 10px; border-radius: 13px; padding: 10px 12px; background: var(--amber-bg); color: var(--amber); font-size: 12.5px; font-weight: 700; }
+.pt-banner button { margin-left: auto; font: inherit; font-size: 12px; font-weight: 800; border: 0; border-radius: 16px; padding: 7px 11px; background: var(--surf); color: var(--amber); cursor: pointer; white-space: nowrap; }
+.pt-banner.red { background: var(--red-bg); color: var(--red); }
+.pt-banner.red button { color: var(--red); }
+.pt-toast { position: absolute; left: 12px; right: 12px; bottom: calc(70px + max(env(safe-area-inset-bottom), 16px)); z-index: 40; border-radius: 14px; padding: 13px 14px; background: var(--ink); color: var(--bg); font-size: 14px; font-weight: 700; box-shadow: var(--el3); }
+.pt-back { background: none; border: 0; color: #fff; font-size: 22px; min-width: 40px; min-height: 40px; cursor: pointer; }
+
+/* Bảo vệ đọc ban đêm, nhiều người lớn tuổi: chữ phụ to và đậm màu hơn theme Ops chung (chỉ trong app này) */
+.ops-root.pt-root { --ink-3: #5B6B60; --ok: #17662F; --lime-d: #2C6E0B; --amber: #8A5A0F; }
+@media (prefers-color-scheme: dark) { .ops-root.pt-root { --ink-3: #8A9D90; --ok: #57D07C; --lime-d: #52C41A; --amber: #E6A93C; } }
+.pt-root .ops-sm, .pt-root .ops-ptm { font-size: 13px; }
+.pt-root .ops-lbl, .pt-root .ops-sh { font-size: 11.5px; }
+.pt-root .ops-chip { font-size: 12px; }

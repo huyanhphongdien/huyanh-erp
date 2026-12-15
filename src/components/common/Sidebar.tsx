@@ -26,6 +26,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useOpenTab } from '../../hooks/useOpenTab';
 import { useTabStore } from '../../stores/tabStore';
 import { useRawRole } from '../../hooks/useRawRole';
+import { usePatrolMe } from '../../hooks/usePatrolMe';
 import { useUnreadNotificationCount } from '../../hooks/useUnreadNotificationCount';
 import { NotificationBadge } from '../NotificationBadge';
 import { palette } from '../../theme/palette';
@@ -127,6 +128,7 @@ interface MenuItem {
   bgdOnly?: boolean;
   adminOnly?: boolean;        // CHỈ Admin (vd Nhật ký kiểm toán tài chính) — ẩn kể cả khi mở group cho BGĐ/Kế toán
   hrOnly?: boolean;           // NHÂN SỰ: Admin / BGĐ / Hành chính - Tổng hợp (HCNS) — xem isHR
+  patrolOnly?: boolean;       // Tuần tra bảo vệ: Ban Giám đốc / phòng HC-TH / minhld — luật ở DB (usePatrolMe)
   requirePurchaseAccess?: boolean;
   requireB2BPurchaser?: boolean;
   approvalLevel?: boolean;
@@ -524,6 +526,17 @@ const getMenuGroups = (
     ],
   },
 
+  // ★ AN NINH — tuần tra bảo vệ. Chỉ Ban Giám đốc, phòng HC-TH, minhld (patrolOnly, luật ở DB)
+  // ============================================================
+  {
+    title: 'AN NINH',
+    icon: <Shield size={18} />,
+    collapsible: true,
+    items: [
+      { path: '/security/patrol', label: 'Tuần tra bảo vệ', icon: <Shield size={18} />, patrolOnly: true },
+    ],
+  },
+
   // ★ TÀI CHÍNH (vốn vay + tiền gửi + phải thu + dòng tiền) — chỉ Admin
   // ============================================================
   {
@@ -588,6 +601,7 @@ const DEFAULT_COLLAPSED_GROUPS: Record<string, boolean> = {
   'ĐƠN HÀNG BÁN': false,
   'KHO NGUYÊN LIỆU': false,
   'VẬN TẢI': false,
+  'AN NINH': false,
   // Mặc định ĐÓNG: module ít dùng hàng ngày
   'NHÂN SỰ': true,
   'QUẢN LÝ SẢN XUẤT': true,
@@ -647,6 +661,7 @@ export function Sidebar() {
   // ★ Sales Role — phân quyền module Đơn hàng bán
   const salesRole = useMemo(() => getSalesRole(user) || '', [user]);
   const rawRole = useRawRole();   // kho NVL: BGĐ / thủ kho / QC — hỏi DB qua fn_nvl_quyen (GĐ0)
+  const canSeePatrol = !!usePatrolMe().data?.is_manager;
   
   const [pendingOTCount, setPendingOTCount] = useState(0);
   const [pendingLeaveCount, setPendingLeaveCount] = useState(0);
@@ -853,6 +868,7 @@ export function Sidebar() {
 
   // ── Permission checks — ★ CẬP NHẬT: thêm check requireB2BPurchaser ──
   const isItemVisible = (item: MenuItem): boolean => {
+    if (item.patrolOnly) return canSeePatrol;   // đứng TRƯỚC isAdmin: admin khác cũng không thấy nếu DB không cho
     if (isAdmin) return true;
     if (item.adminOnly) return false;   // chỉ Admin (đã return true ở trên)
     if (item.managerOnly && !isManager) return false;

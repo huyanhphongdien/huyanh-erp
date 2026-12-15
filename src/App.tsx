@@ -228,6 +228,9 @@ const FetchReportPage = lazy(() => import('./pages/logistics/dispatch/FetchRepor
 const FleetCostPage = lazy(() => import('./pages/logistics/costs/FleetCostPage'));
 const FleetPaymentRequestDetailPage = lazy(() => import('./pages/logistics/costs/FleetPaymentRequestDetailPage'));
 const FleetPaymentRequestPrintPage = lazy(() => import('./pages/logistics/costs/FleetPaymentRequestPrintPage'));
+// ===== TUẦN TRA BẢO VỆ — app điện thoại /m/bao-ve + trang quản lý /security/patrol =====
+const PatrolApp = lazy(() => import('./pages/mobile/patrol/PatrolApp'));
+const PatrolPage = lazy(() => import('./pages/security/PatrolPage'));
 const FinanceLoanDashboard = lazy(() => import('./pages/finance/FinanceLoanDashboard'));
 const FinanceLoanListPage = lazy(() => import('./pages/finance/FinanceLoanListPage'));
 const FinanceDepositListPage = lazy(() => import('./pages/finance/FinanceDepositListPage'));
@@ -369,7 +372,7 @@ const queryClient = new QueryClient({
 });
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, isLoading } = useAuthStore();
+  const { isAuthenticated, isLoading, user } = useAuthStore();
 
   if (isLoading) {
     return (
@@ -383,6 +386,20 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     return <Navigate to="/login" replace />;
   }
 
+  // Tài khoản bảo vệ chỉ dùng app tuần tra — không đưa vào các màn ERP (giới hạn ở giao diện)
+  if (user?.position_name === 'Bảo vệ') {
+    return <Navigate to="/m/bao-ve" replace />;
+  }
+
+  return <>{children}</>;
+}
+
+// Riêng app tuần tra: chưa đăng nhập thì nhớ đường dẫn (quét tem bằng camera máy → đăng nhập → về đúng điểm)
+function PatrolGate({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated, isLoading } = useAuthStore();
+  const loc = useLocation();
+  if (isLoading) return <LoadingSpinner />;
+  if (!isAuthenticated) return <Navigate to="/login" replace state={{ from: loc }} />;
   return <>{children}</>;
 }
 
@@ -470,6 +487,9 @@ function App() {
 
             {/* App "Huy Anh Ops" — vỏ mobile 4 tab cho thợ (đăng nhập) */}
             <Route path="/m" element={<Navigate to="/m/app" replace />} />
+
+            {/* App bảo vệ đi tuần — tem QR trỏ /m/bao-ve/diem/<mã> */}
+            <Route path="/m/bao-ve/*" element={<PatrolGate><Suspense fallback={<LoadingSpinner />}><PatrolApp /></Suspense></PatrolGate>} />
             <Route path="/m/app" element={<ProtectedRoute><Suspense fallback={<LoadingSpinner />}><OpsShell /></Suspense></ProtectedRoute>}>
               <Route index element={<Suspense fallback={<LoadingSpinner />}><OpsHome /></Suspense>} />
               <Route path="tuan-tra" element={<Suspense fallback={<LoadingSpinner />}><OpsPatrol /></Suspense>} />
@@ -751,6 +771,9 @@ function App() {
                 <Route path="costs/payment-requests/:id" element={<FleetPaymentRequestDetailPage />} />
                 <Route path="costs/payment-requests/:id/print" element={<FleetPaymentRequestPrintPage />} />
               </Route>
+
+              {/* ===== AN NINH — tuần tra bảo vệ (quyền kiểm ở DB: BGĐ / HC-TH / admin) ===== */}
+              <Route path="security/patrol" element={<PatrolPage />} />
 
               {/* ===== VỐN VAY NGÂN HÀNG (Admin only) ===== */}
               <Route path="finance">

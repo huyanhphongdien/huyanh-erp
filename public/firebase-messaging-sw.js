@@ -21,14 +21,15 @@ const messaging = firebase.messaging()
 // Tin có sẵn notification thì trình duyệt tự hiện, không cần vào đây.
 messaging.onBackgroundMessage((payload) => {
   const d = payload.data || {}
-  const title = payload.notification?.title || (d.severity === 'do' ? '🔴 Máy đang DỪNG' : '🟡 Máy báo bất thường')
+  // d.title / d.tag: tin từ module khác (vd tuần tra bảo vệ) tự mang tiêu đề; không có thì là tin báo hỏng máy
+  const title = payload.notification?.title || d.title || (d.severity === 'do' ? '🔴 Máy đang DỪNG' : '🟡 Máy báo bất thường')
   self.registration.showNotification(title, {
     body: payload.notification?.body || d.body || 'Có sự cố máy — bấm để xem',
     icon: '/icon-192.png',
     badge: '/icon-192.png',
     vibrate: d.severity === 'do' ? [200, 100, 200] : [150],
     requireInteraction: d.severity === 'do',   // máy dừng: giữ tới khi bấm
-    tag: d.issue_id ? `mi-${d.issue_id}` : 'machine-issue',
+    tag: d.tag || (d.issue_id ? `mi-${d.issue_id}` : 'machine-issue'),
     data: { url: d.url || '/m/yeu-cau' },
   })
 })

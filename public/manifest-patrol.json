@@ -1,0 +1,17 @@
+{
+  "name": "Huy Anh Tuần tra",
+  "short_name": "Tuần tra",
+  "description": "Bảo vệ đi tuần — quét tem điểm, báo sự cố",
+  "start_url": "/m/bao-ve",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0F5132",
+  "theme_color": "#0F5132",
+  "orientation": "portrait",
+  "lang": "vi",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

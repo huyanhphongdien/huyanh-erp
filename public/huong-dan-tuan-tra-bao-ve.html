@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Hướng dẫn Tuần tra bảo vệ</title>
+<meta name="description" content="Cách triển khai và sử dụng module Tuần tra bảo vệ trên Huy Anh ERP: khai điểm, dán tem QR, lịch tuần, app bảo vệ, theo dõi và xử lý sự cố.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{--green:#1B4D3E;--green-d:#0D2E25;--green2:#2E7D5B;--lime:#E8A838;--line:#E5E7EB;--ink:#1F2937;--mut:#6B7280;
+        --bg:#F3F4F6;--soft:#F0F9F4;--gold-bg:#FFFBEB;--red:#B91C1C;--red-bg:#FEF2F2;--blue:#1d4ed8;--blue-bg:#EFF6FF}
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;font-family:'Be Vietnam Pro','Segoe UI',Arial,sans-serif;color:var(--ink);background:var(--bg);font-size:15px;line-height:1.6}
+  .wrap{max-width:1040px;margin:0 auto;padding:0 16px 70px}
+  .hero{background:linear-gradient(135deg,var(--green-d),var(--green2));color:#fff;padding:30px 28px 24px;border-radius:0 0 18px 18px}
+  .hero .kicker{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--lime);font-weight:700}
+  .hero h1{margin:6px 0 8px;font-size:28px;line-height:1.25;font-weight:800;text-wrap:balance}
+  .hero p{margin:0;max-width:760px;opacity:.93}
+  .hero .meta{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
+  .hero .pill{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:3px 12px;font-size:12.5px;font-weight:600}
+  nav.toc{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin:14px 0 4px;display:grid;grid-template-columns:1fr 1fr;gap:4px 24px}
+  nav.toc a{color:var(--green);text-decoration:none;font-weight:600;font-size:14px}
+  nav.toc a:hover{text-decoration:underline}
+  h2{font-size:21px;color:var(--green);border-left:5px solid var(--green);padding:2px 0 2px 12px;margin:38px 0 10px;scroll-margin-top:12px;text-wrap:balance}
+  h3{font-size:16px;margin:22px 0 6px;color:var(--green-d);text-wrap:balance}
+  p{margin:8px 0}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin:10px 0}
+  .muted{color:var(--mut)}.sm{font-size:13px}
+  .btn{display:inline-block;background:var(--green);color:#fff;border-radius:7px;padding:0 8px;font-size:13px;font-weight:700}
+  .btn.white{background:#fff;color:var(--green);border:1px solid #cfe0d8}
+  .tag{display:inline-block;border-radius:6px;padding:0 8px;font-size:12.5px;font-weight:700;white-space:nowrap}
+  .tag.grey{background:#F3F4F6;color:#4B5563}.tag.blue{background:var(--blue-bg);color:var(--blue)}.tag.gold{background:#FEF3C7;color:#92400E}.tag.green{background:#DCFCE7;color:#166534}.tag.red{background:#FEE2E2;color:var(--red)}
+  .note{border-radius:10px;padding:10px 14px;margin:10px 0;border:1px solid;font-size:14px}
+  .note.warn{background:var(--gold-bg);border-color:#FDE68A}.note.red{background:var(--red-bg);border-color:#FECACA}.note.ok{background:var(--soft);border-color:#BBF7D0}.note.info{background:var(--blue-bg);border-color:#BFDBFE}
+  .tw{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;margin:8px 0;font-size:13.5px;background:#fff;min-width:560px}
+  th{background:var(--soft);text-align:left;padding:8px 10px;border-bottom:2px solid #cfe0d8}
+  td{padding:8px 10px;border-bottom:1px solid #EEF2F7;vertical-align:top}
+  ol.steps{margin:6px 0 0;padding:0;list-style:none;counter-reset:s}
+  ol.steps>li{position:relative;padding:7px 0 7px 42px;border-bottom:1px dashed var(--line);counter-increment:s}
+  ol.steps>li:last-child{border-bottom:0}
+  ol.steps>li::before{content:counter(s);position:absolute;left:0;top:7px;width:28px;height:28px;border-radius:50%;background:var(--green);color:#fff;font-weight:800;font-size:13px;display:flex;align-items:center;justify-content:center}
+  ul.tight{margin:6px 0;padding-left:20px}ul.tight li{margin:3px 0}
+  figure{margin:12px 0}
+  figure img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:10px;background:#fff}
+  figcaption{font-size:12.5px;color:var(--mut);margin-top:5px}
+  .phones{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;align-items:start}
+  .phones img{border-radius:18px;border:6px solid #111827}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+  .narrow{max-width:560px}
+  .tem{max-width:280px}
+  .flow{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:10px 0}
+  .flow div{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px}
+  .flow b{display:block;color:var(--green);font-size:13.5px}
+  .print-btn{font:inherit;font-weight:700;font-size:14px;background:var(--green);color:#fff;border:0;border-radius:8px;padding:8px 16px;cursor:pointer}
+  .print-btn:focus-visible,a:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+  .sheet{background:#fff;border:2px solid var(--green);border-radius:14px;padding:22px 24px;margin-top:10px}
+  .sheet h3{font-size:24px;margin:0 0 4px;color:var(--green);text-align:center}
+  .sheet .sub{text-align:center;color:var(--mut);margin:0 0 12px}
+  .sheet ol.steps>li{font-size:18px;padding-left:48px}
+  .sheet ol.steps>li::before{width:32px;height:32px;font-size:16px}
+  .sheet .box{border:2px solid var(--line);border-radius:10px;padding:10px 14px;margin-top:12px;font-size:16px}
+  .sheet .box.red{border-color:var(--red);background:var(--red-bg)}
+  .sheet .fill{display:flex;gap:8px;margin-top:10px;font-size:16px;font-weight:700}
+  .sheet .fill span{flex:1;border-bottom:2px dotted #9CA3AF}
+  @media (max-width:720px){
+    nav.toc,.two{grid-template-columns:1fr}
+    .flow{grid-template-columns:1fr 1fr}
+    .phones{grid-template-columns:1fr;max-width:300px;margin:0 auto}
+    .hero{padding:22px 18px}
+  }
+  @media screen and (max-width:720px){
+    .tw table,.tw tbody,.tw tr,.tw td{display:block;width:auto!important;min-width:0}
+    .tw table{background:none}
+    .tw tr:first-child{display:none}
+    .tw tr{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:8px 0}
+    .tw td{border:0;padding:2px 0}
+    .tw td:first-child{font-weight:700}
+    table.phase td:nth-child(2)::before{content:"Ai: ";color:var(--mut)}
+    table.phase td:nth-child(4)::before{content:"Xong khi: ";font-weight:700;color:var(--green)}
+    table.roles td:nth-child(3)::before{content:"Vào: ";color:var(--mut)}
+  }
+  @media print{
+    @page{size:A4;margin:10mm}
+    body{background:#fff;font-size:12.5px}
+    .wrap{max-width:none;padding:0}
+    .hero{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .print-btn,nav.toc{display:none}
+    figure,.card,.note,tr,ol.steps>li{break-inside:avoid}
+    .phones{grid-template-columns:repeat(3,1fr);max-width:none}
+    figure img{max-height:120mm;width:auto;max-width:100%}
+    #to-dan{break-before:page}
+    body.in-to-dan .wrap>:not(#to-dan){display:none!important}
+    body.in-to-dan #to-dan{break-before:auto}
+    body.in-to-dan #to-dan>h2,body.in-to-dan #to-dan>p{display:none}
+    .sheet{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div class="kicker">Cao su Huy Anh · Huy Anh ERP</div>
+    <h1>Tuần tra bảo vệ: cách triển khai và sử dụng</h1>
+    <p>Bảo vệ đi tuần bằng điện thoại: quét tem QR tại từng điểm, báo sự cố kèm ảnh. Ban Giám đốc và phòng HC-TH theo dõi trên ERP.</p>
+    <div class="meta">
+      <span class="pill">huyanhrubber.vn</span>
+      <span class="pill">Menu AN NINH → Tuần tra bảo vệ</span>
+      <span class="pill">Làm trước ở Phong Điền</span>
+    </div>
+  </header>
+
+  <nav class="toc">
+    <a href="#s1">1 · Tổng quan và ai làm gì</a>
+    <a href="#s2">2 · Kế hoạch triển khai</a>
+    <a href="#s3">3 · Thiết lập (HC-TH)</a>
+    <a href="#s4">4 · Bảo vệ đi tuần</a>
+    <a href="#s5">5 · Theo dõi và xử lý</a>
+    <a href="#s6">6 · Hệ thống tính thế nào</a>
+    <a href="#s7">7 · Khi gặp vướng mắc</a>
+    <a href="#to-dan">8 · Tờ dán phòng bảo vệ (in A4)</a>
+  </nav>
+  <p class="muted sm">Ảnh trong tài liệu chụp từ màn hình thật; tên người, điểm, giờ và toạ độ trong ảnh là dữ liệu minh hoạ.</p>
+
+  <!-- 1 -->
+  <h2 id="s1">1 · Tổng quan và ai làm gì</h2>
+  <div class="flow">
+    <div><b>1. Khai điểm</b>Mỗi chỗ cần kiểm tra là một điểm, dán một tem QR.</div>
+    <div><b>2. Lịch mở vòng</b>Đến giờ là có một vòng tuần, có hạn phải xong.</div>
+    <div><b>3. Bảo vệ quét</b>Tới từng điểm, quét tem, xác nhận.</div>
+    <div><b>4. Báo sự cố</b>Thấy bất thường thì chụp ảnh, gửi ngay.</div>
+    <div><b>5. Theo dõi</b>HC-TH xem vòng nào đủ, thiếu; xử lý sự cố.</div>
+  </div>
+  <div class="tw"><table class="roles">
+    <tr><th>Ai</th><th>Làm gì</th><th>Vào đâu</th></tr>
+    <tr><td><b>Bảo vệ</b></td><td>Đi tuần, quét tem, báo sự cố</td><td>Điện thoại: huyanhrubber.vn (mở thẳng app Tuần tra)</td></tr>
+    <tr><td><b>Phòng HC-TH</b></td><td>Khai điểm, lộ trình, lịch, tài khoản bảo vệ, người nhận cảnh báo; xem và xử lý</td><td>ERP → AN NINH → Tuần tra bảo vệ</td></tr>
+    <tr><td><b>Ban Giám đốc</b></td><td>Xem, nhận cảnh báo</td><td>Như HC-TH</td></tr>
+    <tr><td><b>IT</b></td><td>Cài đặt hệ thống, hỗ trợ khi lỗi</td><td>—</td></tr>
+  </table></div>
+  <div class="note info">Mục <b>Tuần tra bảo vệ</b> chỉ hiện với Ban Giám đốc, phòng HC-TH và quản trị. Tài khoản bảo vệ chỉ vào được app Tuần tra.</div>
+
+  <!-- 2 -->
+  <h2 id="s2">2 · Kế hoạch triển khai</h2>
+  <div class="note ok"><b>Đã xong:</b> module chạy trên huyanhrubber.vn; 4 tài khoản bảo vệ ở Phong Điền.<br>
+  <b>Chưa làm:</b> khai điểm, lộ trình, lịch, dán tem. Module <b>chưa được thử trên điện thoại thật tại nhà máy</b> (quét tem, định vị, thông báo), nên bước 3 và 4 cũng là lúc kiểm tra.</div>
+  <p>Đề xuất khoảng 2 tuần, trong đó 1 tuần chạy thử song song sổ giấy.</p>
+  <div class="tw"><table class="phase">
+    <tr><th style="width:150px">Bước</th><th style="width:110px">Ai</th><th>Làm gì</th><th style="width:230px">Xong khi</th></tr>
+    <tr><td><b>1. Chốt phương án</b><br><span class="muted sm">Ngày 1</span></td><td>HC-TH, tổ bảo vệ</td><td>Danh sách điểm và thứ tự đi, giờ tuần, người nhận cảnh báo, dùng điện thoại nào (bảng dưới).</td><td>BGĐ đồng ý danh sách điểm và giờ tuần.</td></tr>
+    <tr><td><b>2. Khai điểm, lộ trình</b><br><span class="muted sm">Ngày 2</span></td><td>HC-TH</td><td>Đánh ghim trên Google My Maps rồi nhập vào ERP (mục 3.1), lập lộ trình.</td><td>Mọi điểm có toạ độ, hiện đúng chỗ trên bản đồ.</td></tr>
+    <tr><td><b>3. Dán tem, đi thử</b><br><span class="muted sm">Ngày 3</span></td><td>HC-TH, 1 bảo vệ</td><td>In tem, ép nhựa, dán. Bảo vệ quét đủ mọi tem một lượt <b>khi chưa tạo lịch</b>: các lượt này ghi "Ngoài lịch", không tính vào vòng.</td><td>Ở tab Lượt quét không còn cờ "Cách điểm…". Còn thì sửa toạ độ hoặc bán kính.</td></tr>
+    <tr><td><b>4. Tập huấn</b><br><span class="muted sm">Ngày 4 · ~30 phút</span></td><td>HC-TH, cả tổ, người nhận</td><td>Cài app, cho quyền camera và vị trí, quét thử, gửi một sự cố <b>Nghiêm trọng</b> ghi rõ "THỬ" (báo trước cho người nhận).</td><td>Mỗi bảo vệ tự làm được. Người nhận thấy chuông, thông báo điện thoại và email.</td></tr>
+    <tr><td><b>5. Chạy thử</b><br><span class="muted sm">1 tuần</span></td><td>Bảo vệ, HC-TH</td><td>Tạo lịch, đi theo app, vẫn ghi sổ giấy. Sáng nào HC-TH cũng xem "Hôm qua", chỉnh giờ, hạn, bán kính.</td><td>3 đêm liền gần như đủ vòng, không còn cảnh báo sai.</td></tr>
+    <tr><td><b>6. Chạy chính thức</b></td><td>BGĐ, HC-TH</td><td>Bỏ sổ giấy, phổ biến quy định khi bỏ vòng. Xem lại hằng tuần, xuất Excel hằng tháng.</td><td>BGĐ quyết định.</td></tr>
+  </table></div>
+  <h3>Những điều cần chốt ở bước 1</h3>
+  <div class="tw"><table>
+    <tr><th style="width:220px">Cần chốt</th><th>Gợi ý ban đầu (chỉnh theo thực tế)</th></tr>
+    <tr><td>Số điểm một vòng</td><td>6–12 điểm, đi hết trong khoảng 30–40 phút.</td></tr>
+    <tr><td>Giờ tuần</td><td>Ca đêm 18:00–06:00, 2 giờ một vòng.</td></tr>
+    <tr><td>Hạn mỗi vòng</td><td>60 phút.</td></tr>
+    <tr><td>Bán kính định vị</td><td>100 m. Tăng lên nếu điểm nằm trong nhà xưởng sóng định vị yếu.</td></tr>
+    <tr><td>Điểm bắt chụp ảnh</td><td>Chỉ nơi quan trọng (kho thành phẩm, trạm điện), kẻo vòng tuần chậm.</td></tr>
+    <tr><td>Người nhận cảnh báo</td><td>Trưởng/phó phòng HC-TH và 1 người trong BGĐ; ít nhất 1 người bật Email.</td></tr>
+    <tr><td>Điện thoại</td><td>Mỗi người dùng máy riêng, hoặc 1 máy trực dùng chung (đổi ca thì Thoát rồi người sau đăng nhập). Có 4G, có chỗ sạc.</td></tr>
+  </table></div>
+  <p>Nhà máy Tân Lâm, Lào: làm lại bước 1–5 cho từng nơi. Chọn nhà máy ở góc trên bên phải màn Tuần tra bảo vệ.</p>
+
+  <!-- 3 -->
+  <h2 id="s3">3 · Thiết lập (phòng HC-TH)</h2>
+  <p>Vào <b>AN NINH → Tuần tra bảo vệ → Thiết lập</b>. Làm theo thứ tự: điểm → tem → lộ trình → lịch → bảo vệ → người nhận. (Không thấy mục thì bấm vào chữ AN NINH ở menu để mở nhóm.)</p>
+
+  <h3>3.1 Khai điểm bằng Google My Maps (nhanh nhất khi có nhiều điểm)</h3>
+  <ol class="steps">
+    <li>Trên máy tính, mở <a href="https://www.google.com/maps/d/">Google My Maps</a> → Tạo bản đồ mới → Bản đồ cơ sở: <b>Vệ tinh</b>.</li>
+    <li>Thả ghim tại từng chỗ sẽ dán tem, <b>theo đúng thứ tự đi</b>, đặt tên cho ghim (ví dụ "Cổng chính").</li>
+    <li>Ở bảng bên trái, bấm biểu tượng <b>Tuỳ chọn khác (⋮)</b> → <b>Xuất dưới dạng KML/KMZ</b> (<a href="https://support.google.com/mymaps/answer/3109452?hl=vi">trợ giúp của Google</a>).</li>
+    <li>Trên ERP: <span class="btn white">Nhập từ Google My Maps</span> → chọn tệp → xem trước → <span class="btn">Nhập</span>.</li>
+  </ol>
+  <figure class="narrow"><img src="tuan-tra/m3-nhap-ban-do.jpeg" alt="Cửa sổ nhập điểm: bản đồ đánh số các ghim và bảng cho biết điểm nào đổi vị trí, điểm nào thêm mới"><figcaption>Xem trước khi nhập. Ghim trùng tên với điểm đã có thì chỉ đổi vị trí, tem đã dán vẫn dùng được. Đường vẽ không tính, chỉ tính ghim.</figcaption></figure>
+
+  <h3>Hoặc khai từng điểm</h3>
+  <p><span class="btn">+ Thêm điểm</span>: tên điểm, "Cần kiểm tra gì" (hiện cho bảo vệ khi quét), toạ độ (dán từ Google Maps, hoặc đứng tại điểm bằng điện thoại rồi bấm "Lấy vị trí máy này"), bán kính, có bắt chụp ảnh không. Mã D01, D02… tự đánh.</p>
+  <figure><img src="tuan-tra/m2-diem.jpeg" alt="Danh sách điểm tuần tra với các nút In tem QR tất cả, Nhập từ Google My Maps, Thêm điểm"><figcaption>Bấm nhãn "Bán kính … ↗" để xem điểm trên Google Maps. Điểm đã có lịch sử thì không xoá được, hãy tắt "Đang dùng".</figcaption></figure>
+
+  <h3>3.2 In và dán tem</h3>
+  <div class="two">
+    <div>
+      <p><span class="btn white">In tem QR tất cả</span> hoặc <span class="btn white">In tem</span> ở từng dòng. Khổ A4, 4 tem một trang, tỉ lệ 100%, tắt "Đầu trang và chân trang".</p>
+      <ul class="tight">
+        <li>Ép nhựa hoặc bọc chống nước, dán ngang tầm mắt, nơi che mưa.</li>
+        <li>Chọn chỗ <b>có đèn</b>: bảo vệ quét ban đêm, khung quét trong app không có đèn flash.</li>
+        <li>Không để ai chụp lại tem. Mã dưới hình QR dùng để gõ tay khi camera hỏng.</li>
+      </ul>
+    </div>
+    <figure class="tem"><img src="tuan-tra/m5-tem.jpeg" alt="Một tem điểm tuần tra: tên nhà máy, mã D01, tên điểm, mã QR"><figcaption>Tem in ra</figcaption></figure>
+  </div>
+
+  <h3>3.3 Lộ trình</h3>
+  <p>Tab <b>Lộ trình</b> → <span class="btn">+ Thêm lộ trình</span> → chọn các điểm <b>lần lượt theo thứ tự đi</b>. Bản đồ bên dưới vẽ đường nối các điểm để soát lại. Nhập từ My Maps thì lộ trình đã được lập sẵn.</p>
+
+  <h3>3.4 Lịch tuần tra</h3>
+  <p>Tab <b>Lịch tuần tra</b> → <span class="btn">+ Thêm lịch</span>: tên, lộ trình, giờ bắt đầu mỗi vòng (dùng "Tạo nhanh giờ" hoặc gõ HH:mm rồi Enter), số phút phải đi xong, các ngày trong tuần.</p>
+  <figure class="narrow"><img src="tuan-tra/m4-lich.jpeg" alt="Cửa sổ thêm lịch tuần tra với giờ 18:00 đến 06:00, cách 2 giờ"><figcaption>Nút "Điền 18:00–06:00" tạo cả vòng 06:00. Nếu 6 giờ đã đổi ca thì bấm × để bỏ.</figcaption></figure>
+  <div class="note warn">Sửa lịch, lộ trình hay tắt điểm chỉ áp cho các vòng <b>chưa tới giờ và chưa ai quét</b>.</div>
+
+  <h3>3.5 Tài khoản bảo vệ</h3>
+  <ul class="tight">
+    <li>Tab <b>Bảo vệ</b> → <span class="btn">+ Thêm bảo vệ</span>: họ tên, số điện thoại, nhà máy. Mật khẩu 8 số <b>chỉ hiện một lần</b>, ghi lại đưa cho bảo vệ.</li>
+    <li>Tài khoản tạo ở đây đăng nhập bằng <b>số điện thoại</b>. Người đã có email công ty thì đăng nhập bằng email.</li>
+    <li>Quên mật khẩu: "Cấp lại mật khẩu". Nghỉ việc: "Khoá". Chuyển nhà máy: đổi ở cột Nhà máy.</li>
+  </ul>
+
+  <h3>3.6 Người nhận cảnh báo</h3>
+  <ul class="tight">
+    <li>Tab <b>Người nhận cảnh báo</b>: chọn người (Ban Giám đốc, HC-TH, quản trị) → nhà máy → đánh dấu Gửi email → Thêm.</li>
+    <li>Chưa chọn ai thì chuông gửi cho Ban Giám đốc và trưởng/phó phòng HC-TH, <b>không gửi email</b>.</li>
+    <li>Muốn nhận thông báo trên điện thoại: mỗi người tự đăng nhập trên máy mình và bấm <span class="btn white">Bật thông báo trên máy này</span>. iPhone: trước đó thêm huyanhrubber.vn vào Màn hình chính rồi mở từ biểu tượng.</li>
+  </ul>
+
+  <!-- 4 -->
+  <h2 id="s4">4 · Bảo vệ đi tuần</h2>
+  <h3>4.1 Cài đặt (làm một lần)</h3>
+  <ol class="steps">
+    <li>Mở Chrome (Android) hoặc Safari (iPhone), vào <b>huyanhrubber.vn</b>, đăng nhập bằng số điện thoại (hoặc email công ty) và mật khẩu. App Tuần tra mở ra.</li>
+    <li>Thêm vào Màn hình chính. Android: ⋮ → "Thêm vào Màn hình chính". iPhone: nút Chia sẻ → "Thêm vào MH chính". Lần sau mở từ biểu tượng (nếu được hỏi thì đăng nhập lại).</li>
+    <li>Khi điện thoại hỏi quyền <b>Camera</b> và <b>Vị trí</b>: chọn Cho phép.</li>
+    <li>Để điện thoại tự cập nhật ngày giờ (giờ mạng). Giờ sai là quét bị tính sai vòng.</li>
+  </ol>
+
+  <h3>4.2 Đi một vòng</h3>
+  <div class="phones">
+    <figure><img src="tuan-tra/g1-app.jpeg" alt="Màn hình chính của app: vòng đang đi 2/4 điểm, nút Quét tem điểm và Báo sự cố"><figcaption>① Vòng đang đi, còn bao nhiêu phút, điểm nào chưa quét.</figcaption></figure>
+    <figure><img src="tuan-tra/g2-diem.jpeg" alt="Màn hình tại điểm: việc cần kiểm tra, ảnh, nút Bình thường và Có bất thường"><figcaption>② Quét tem xong: xem việc cần kiểm, bấm "Bình thường".</figcaption></figure>
+    <figure><img src="tuan-tra/g3-suco.jpeg" alt="Màn hình báo sự cố: chọn loại, mức độ, mô tả, chụp ảnh"><figcaption>③ Báo sự cố: loại, mức độ, mô tả hoặc ảnh.</figcaption></figure>
+  </div>
+  <ol class="steps">
+    <li>Tới điểm, bấm <b>📷 Quét tem điểm</b>, đưa camera vào tem. Không quét được thì gõ mã in dưới tem vào ô "Mã trên tem" rồi bấm "Đi".</li>
+    <li>Đọc "cần kiểm tra gì", kiểm tra thật, chụp ảnh nếu màn hình ghi <b>bắt buộc</b>.</li>
+    <li>Ổn thì bấm <b>✓ Bình thường</b>. Có vấn đề thì bấm <b>⚠ Có bất thường — báo sự cố</b>.</li>
+    <li>Quét hết các điểm là xong vòng. Nhiều người cùng đi một vòng được, ai quét cũng tính.</li>
+  </ol>
+  <p class="sm muted">Nên quét bằng nút trong app. Quét bằng camera của máy cũng được, nhưng nó mở trình duyệt và có thể phải đăng nhập lại.</p>
+
+  <h3>4.3 Báo sự cố</h3>
+  <p>Chọn loại sự cố, mức độ, rồi mô tả <b>hoặc</b> chụp ảnh (tốt nhất cả hai), bấm "Gửi báo cáo sự cố". Sự cố ngoài điểm tuần tra: bấm "⚠ Báo sự cố" ở màn hình chính.</p>
+  <div class="note red"><b>Cháy, trộm, có người bị thương: gọi điện trước</b> (114 cứu hoả, 113 công an, 115 cấp cứu, và quản lý), báo trên app sau.</div>
+
+  <h3>4.4 Khi mất sóng</h3>
+  <ul class="tight">
+    <li>Cứ quét và báo bình thường. Mục được lưu trên máy, app hiện "⏳ N mục chờ gửi".</li>
+    <li>Có mạng lại thì tự gửi <b>khi app đang mở</b>; muốn gửi ngay bấm "Gửi ngay".</li>
+    <li>Trước khi giao ca hoặc bấm Thoát: mở app, chờ hết dòng chờ gửi. Gửi muộn quá 24 giờ thì không còn tính vào vòng.</li>
+  </ul>
+  <p>Tab <b>🕘 Lịch sử</b> cho xem lượt quét gần đây và sự cố mình đã báo, kèm trạng thái và ghi chú của người xử lý.</p>
+
+  <!-- 5 -->
+  <h2 id="s5">5 · Theo dõi và xử lý (HC-TH, Ban Giám đốc)</h2>
+  <figure><img src="tuan-tra/m1-theo-doi.jpeg" alt="Tab Theo dõi: các ô số liệu và bảng vòng tuần tra"><figcaption>Tab Theo dõi. Chọn khoảng ngày (Hôm nay, Hôm qua, 7 ngày, Tháng này); xem theo Vòng tuần tra, Lượt quét, Theo bảo vệ, Sơ đồ; bấm một vòng để xem từng điểm và ảnh; có Xuất Excel.</figcaption></figure>
+  <div class="tw"><table>
+    <tr><th style="width:170px">Trạng thái vòng</th><th>Nghĩa</th></tr>
+    <tr><td><span class="tag grey">Chưa quét</span></td><td>Chưa có điểm nào được quét, còn trong thời gian cho phép hoặc chưa tới giờ.</td></tr>
+    <tr><td><span class="tag blue">Đang đi</span></td><td>Đã quét một phần.</td></tr>
+    <tr><td><span class="tag green">Đủ điểm</span></td><td>Quét đủ. Có thêm nhãn <span class="tag gold">Trễ</span> nếu xong sau hạn.</td></tr>
+    <tr><td><span class="tag gold">Thiếu điểm</span></td><td>Hết thời gian mà còn sót điểm.</td></tr>
+    <tr><td><span class="tag red">Bỏ vòng</span></td><td>Hết thời gian mà không quét điểm nào.</td></tr>
+  </table></div>
+  <h3>Cờ trên lượt quét cần để ý</h3>
+  <div class="tw"><table>
+    <tr><th style="width:170px">Cờ</th><th>Nghĩa và nên làm gì</th></tr>
+    <tr><td><span class="tag red">Bất thường</span></td><td>Bảo vệ báo có sự cố tại điểm. Xem tab Sự cố.</td></tr>
+    <tr><td><span class="tag gold">Cách điểm … m</span></td><td>Vị trí máy nằm ngoài bán kính. Do định vị yếu, khai toạ độ sai, hoặc quét khi không đứng tại điểm. Hỏi lại nếu lặp lại.</td></tr>
+    <tr><td><span class="tag grey">Không có GPS</span></td><td>Máy chưa cho quyền vị trí hoặc đang tắt định vị.</td></tr>
+    <tr><td><span class="tag grey">Gõ mã tay</span></td><td>Không quét mà gõ mã. Kiểm tra tem có mờ, rách hay camera hỏng.</td></tr>
+    <tr><td><span class="tag gold">Gửi trễ</span></td><td>Máy chủ nhận muộn hơn giờ quét trên 10 phút, thường do mất sóng.</td></tr>
+  </table></div>
+  <h3>Xử lý sự cố</h3>
+  <figure class="narrow"><img src="tuan-tra/m6-suco.jpeg" alt="Chi tiết một sự cố nghiêm trọng với ảnh, vị trí và phần ghi nhận xử lý"><figcaption>Tab Sự cố → bấm vào dòng → chọn Đang xử lý / Đã xử lý, ghi đã làm gì → Lưu. Bảo vệ đã báo đọc được ghi chú này.</figcaption></figure>
+  <div class="note ok"><b>Nhịp đề xuất:</b> mỗi sáng xem "Hôm qua" và sự cố chờ xử lý · mỗi tuần xem "Theo bảo vệ" · mỗi tháng xuất Excel báo cáo BGĐ.</div>
+
+  <!-- 6 -->
+  <h2 id="s6">6 · Hệ thống tính thế nào</h2>
+  <ul class="tight">
+    <li>Được quét <b>sớm 30 phút</b> so với giờ vòng.</li>
+    <li>Quét <b>trễ đến 60 phút</b> sau hạn vẫn tính; đủ điểm sau hạn thì vòng có thêm nhãn Trễ. Qua mốc đó vòng chốt Thiếu điểm hoặc Bỏ vòng.</li>
+    <li>Quá hạn mà chưa đủ điểm: người nhận được chuông và thông báo điện thoại trong khoảng 10 phút, mỗi vòng một lần.</li>
+    <li>Lượt quét ngoài bán kính vẫn được tính, chỉ gắn cờ. Máy định vị sai số lớn thì được cộng thêm tối đa 100 m.</li>
+    <li>Quét khi không có vòng nào phù hợp thì ghi "Ngoài lịch".</li>
+    <li>Sự cố nào cũng báo chuông và thông báo điện thoại. Riêng <b>Nghiêm trọng</b> gửi thêm email kèm ảnh cho người bật Email.</li>
+  </ul>
+
+  <!-- 7 -->
+  <h2 id="s7">7 · Khi gặp vướng mắc</h2>
+  <div class="tw"><table>
+    <tr><th style="width:300px">Hiện tượng</th><th>Cách xử lý</th></tr>
+    <tr><td>"Tài khoản này chưa được khai là bảo vệ (hoặc đã tắt)"</td><td>HC-TH xem tab Bảo vệ: đã thêm chưa, có bị Khoá không.</td></tr>
+    <tr><td>"Tem này không phải điểm tuần tra của nhà máy bạn"</td><td>Tem của nhà máy khác, điểm đã tắt, hoặc bảo vệ đang được khai sai nhà máy.</td></tr>
+    <tr><td>Camera không mở</td><td>Cho phép quyền camera cho trình duyệt. Tạm thời gõ mã in dưới tem.</td></tr>
+    <tr><td>"Chưa cho phép định vị"</td><td>Bật Vị trí của điện thoại và cho phép trình duyệt dùng. Lượt quét vẫn được ghi nhưng gắn cờ Không có GPS.</td></tr>
+    <tr><td>Luôn bị "cách điểm … m" dù đứng đúng chỗ</td><td>HC-TH sửa toạ độ hoặc tăng bán kính của điểm đó.</td></tr>
+    <tr><td>Còn "mục chờ gửi" dù đã có mạng</td><td>Mở app, bấm "Gửi ngay". Mục báo lỗi đỏ (tem sai, khác nhà máy) thì bấm "Bỏ" rồi quét lại đúng tem.</td></tr>
+    <tr><td>App không hiện vòng nào</td><td>Chưa tới giờ, chưa tạo lịch, hoặc hôm nay không nằm trong ngày của lịch.</td></tr>
+    <tr><td>Vừa sửa điểm mà bảo vệ vẫn thấy nội dung cũ</td><td>Đóng app rồi mở lại khi có mạng.</td></tr>
+    <tr><td>Quản lý không nhận được thông báo</td><td>Đã bấm "Bật thông báo trên máy này" chưa; đã có trong danh sách người nhận chưa. Email chỉ gửi cho sự cố Nghiêm trọng.</td></tr>
+  </table></div>
+
+  <!-- 8 -->
+  <section id="to-dan">
+    <h2>8 · Tờ dán phòng bảo vệ</h2>
+    <p><button type="button" class="print-btn" onclick="document.body.classList.add('in-to-dan');window.print()">In riêng tờ này (A4)</button> <span class="muted sm">Điền số điện thoại quản lý bằng bút sau khi in.</span></p>
+    <div class="sheet">
+      <h3>ĐI TUẦN BẰNG ĐIỆN THOẠI</h3>
+      <p class="sub">Cao su Huy Anh · mở biểu tượng "Tuần tra" trên điện thoại</p>
+      <ol class="steps">
+        <li>Mở app, xem <b>còn mấy phút</b> và <b>điểm nào chưa quét</b>.</li>
+        <li>Tới điểm, bấm <b>📷 Quét tem điểm</b>, đưa camera vào tem.</li>
+        <li><b>Kiểm tra thật</b> cửa, đèn, khoá, bình chữa cháy… Chụp ảnh nếu app yêu cầu.</li>
+        <li>Ổn: bấm <b>✓ Bình thường</b>. Có vấn đề: bấm <b>⚠ Báo sự cố</b>.</li>
+        <li>Quét <b>đủ mọi điểm</b> trước hạn của vòng.</li>
+      </ol>
+      <div class="box red"><b>CHÁY · TRỘM · CÓ NGƯỜI BỊ THƯƠNG: GỌI ĐIỆN TRƯỚC</b><br>Cứu hoả 114 · Công an 113 · Cấp cứu 115 · rồi gọi quản lý. Báo trên app sau.</div>
+      <div class="box"><b>Mất sóng:</b> cứ quét bình thường. Trước khi giao ca, mở app và chờ hết dòng <b>"mục chờ gửi"</b>.</div>
+      <div class="box"><b>Để điện thoại:</b> đủ pin · bật Vị trí · giờ tự động. <b>Không</b> chụp lại tem, không đưa mật khẩu cho người khác.</div>
+      <div class="fill">Gọi quản lý:<span></span></div>
+      <div class="fill">Phòng HC-TH:<span></span></div>
+    </div>
+  </section>
+
+</div>
+<script>window.addEventListener('afterprint', function () { document.body.classList.remove('in-to-dan') })</script>
+</body>
+</html>

@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex,nofollow">
+<title>Hàng chèn: ca đêm, chọn ca, lịch sử chèn theo mã</title>
+<meta name="description" content="Cập nhật 21/12/2026 cho app Hàng chèn trên điện thoại: ca đêm tính vào ngày ca bắt đầu, máy tự chọn ca thế nào, xem lịch sử chèn theo mã hàng.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root{--green:#1B4D3E;--green-d:#0D2E25;--green2:#2E7D5B;--lime:#E8A838;--line:#E5E7EB;--ink:#1F2937;--mut:#6B7280;
+        --bg:#F3F4F6;--soft:#F0F9F4;--gold-bg:#FFFBEB;--red:#B91C1C;--red-bg:#FEF2F2;--blue-bg:#EFF6FF;
+        --mono:'JetBrains Mono',Consolas,ui-monospace,monospace}
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;font-family:'Be Vietnam Pro','Segoe UI',Arial,sans-serif;color:var(--ink);background:var(--bg);font-size:16px;line-height:1.6}
+  .wrap{max-width:900px;margin:0 auto;padding:0 14px 70px}
+  .hero{background:linear-gradient(135deg,var(--green-d),var(--green2));color:#fff;padding:26px 22px 22px;border-radius:0 0 18px 18px}
+  .hero .nb{display:inline-block;background:#FBF1DF;color:#8A5A00;border:1px solid #E8C97A;border-radius:6px;padding:3px 10px;font-size:12.5px;font-weight:600;margin-bottom:12px}
+  .hero .kicker{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--lime);font-weight:700}
+  .hero h1{margin:6px 0 8px;font-size:25px;line-height:1.3;font-weight:800;text-wrap:balance}
+  .hero p{margin:0;opacity:.92;font-size:15px}
+  nav.toc{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:14px 0;display:flex;flex-direction:column;gap:4px}
+  nav.toc a{color:var(--green);text-decoration:none;font-weight:600;font-size:15px}
+  nav.toc .n{display:inline-block;width:24px;color:var(--mut);font-family:var(--mono);font-weight:500}
+  h2{font-size:20px;line-height:1.35;color:var(--green);border-left:5px solid var(--green);padding:2px 0 2px 12px;margin:34px 0 10px;scroll-margin-top:12px}
+  h3{font-size:16px;margin:22px 0 6px;color:var(--green-d)}
+  p{margin:8px 0}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:12px 0;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+  .note{border-radius:10px;padding:10px 14px;font-size:15px;margin:12px 0;border:1px solid}
+  .note.warn{background:var(--gold-bg);border-color:#FDE68A}.note.info{background:var(--blue-bg);border-color:#BFDBFE}.note.ok{background:var(--soft);border-color:#BBF7D0}
+  .btn{display:inline-block;background:#fff;color:var(--green);border:1px solid #CFE0D8;border-radius:7px;padding:0 8px;font-size:14px;font-weight:700}
+  .mono{font-family:var(--mono)}
+  ol.steps{margin:6px 0 0;padding:0;list-style:none;counter-reset:s}
+  ol.steps li{position:relative;padding:8px 0 8px 40px;border-bottom:1px dashed var(--line);counter-increment:s}
+  ol.steps li:last-child{border-bottom:0}
+  ol.steps li::before{content:counter(s);position:absolute;left:0;top:9px;width:28px;height:28px;border-radius:50%;background:var(--green);color:#fff;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center}
+  ul.tight{margin:6px 0 0 20px;padding:0}ul.tight li{margin:6px 0}
+  .tbl{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;margin:6px 0;font-size:14.5px;background:#fff}
+  th{background:var(--soft);font-weight:700;text-align:left;padding:8px 10px;border-bottom:2px solid #CFE0D8}
+  td{padding:8px 10px;border-bottom:1px solid #F1F5F9;vertical-align:top}
+  figure{margin:12px auto;max-width:390px}
+  figure img{display:block;width:100%;height:auto;border:1px solid #D1D5DB;border-radius:14px;box-shadow:0 6px 18px rgba(0,0,0,.10)}
+  figcaption{font-size:13px;color:var(--mut);text-align:center;margin-top:6px;line-height:1.45}
+  .msg{background:#FEE2E2;color:var(--red);border-radius:10px;padding:10px 12px;font-size:14.5px;font-weight:600;margin:8px 0}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+  a{color:var(--green)}
+  footer{margin-top:36px;padding-top:12px;border-top:1px solid var(--line);color:var(--mut);font-size:13px}
+  @media (max-width:720px){.two{grid-template-columns:1fr}}
+  @media print{body{background:#fff}.hero{border-radius:0}h2{break-after:avoid}figure{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="nb">TÀI LIỆU NỘI BỘ — Cao su Huy Anh · không phát hành ra ngoài công ty</div>
+    <div class="kicker">App Hàng chèn · cập nhật 21/12/2026</div>
+    <h1>Ca đêm tính đúng ngày ca, và xem được lịch sử chèn theo mã hàng</h1>
+    <p>Dành cho QS, QC, thủ kho và tổ trưởng dùng Hàng chèn trên điện thoại. Vào app: <b>huyanhrubber.vn/m/kho/chen</b></p>
+  </div>
+
+  <div class="note warn"><b>Làm trước tiên:</b> đóng hẳn app (vuốt khỏi danh sách ứng dụng đang mở) rồi mở lại để máy nhận bản mới. Mở bằng trình duyệt thì tải lại trang.</div>
+
+  <nav class="toc">
+    <a href="#ngayca"><span class="n">1</span>Ca đêm tính vào ngày nào</a>
+    <a href="#chonca"><span class="n">2</span>Máy tự chọn ca, sai thì đổi</a>
+    <a href="#lichsu"><span class="n">3</span>Xem lịch sử chèn theo mã hàng</a>
+    <a href="#mankhac"><span class="n">4</span>Màn khác cũng tính theo ngày ca</a>
+    <a href="#hoi"><span class="n">5</span>Hỏi nhanh</a>
+  </nav>
+
+  <h2 id="ngayca">1 · Ca đêm tính vào ngày nào</h2>
+  <div class="card">
+    <p><b>Ca bắt đầu ngày nào thì cả ca tính vào ngày đó</b> (gọi là <b>ngày ca</b>). Trước đây phiếu lấy sau 0 giờ bị ghi sang ngày hôm sau, một ca đêm thành hai nhóm.</p>
+    <p>Ví dụ ca đêm (22:00 hoặc 18:00) <b>bắt đầu tối 21/12</b>:</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Lấy pallet lúc</th><th>Phiếu tính cho ngày ca</th></tr></thead>
+      <tbody>
+        <tr><td>23:30 ngày 21/12</td><td><b>21/12</b></td></tr>
+        <tr><td>02:00 sáng ngày 22/12</td><td><b>21/12</b></td></tr>
+        <tr><td>05:00 sáng ngày 22/12</td><td><b>21/12</b></td></tr>
+      </tbody>
+    </table></div>
+    <p>Phiếu tính ngày nào là theo <b>ca ghi trên phiếu</b>: bấm ghi từ <b>2 tiếng</b> trước giờ vào ca đó trở đi thì tính cho hôm nay, sớm hơn thì tính cho hôm trước. Nhờ vậy sau 0 giờ, phiếu ca đêm vẫn thuộc ngày hôm trước. Riêng phiếu bàn giao thì xem mục 5.</p>
+    <p><b>Đến sớm lấy hàng cho ca sau:</b> còn hơn <b>30 phút</b> mới đổi ca thì máy vẫn để ca đang chạy (trừ khi bạn đã chấm công ca sau, hoặc vừa ghi phiếu cho ca đó). Bấm <b>Đổi ca</b>, chọn ca của mình (ca 06:00 thì lấy từ 04:00 sáng trở đi mới tính đúng ngày hôm đó).</p>
+  </div>
+  <figure>
+    <img src="hang-chen/19-ca-va-ngay-ca.jpeg" alt="Thẻ Ca và tổ: Ca 3 (Ngắn) 22:00–06:00, tự nhận theo giờ hiện tại, tính cho ngày ca 20/12, nút Đổi ca">
+    <figcaption>Ví dụ ở màn Lấy: đang 01:30 sáng 21/12, máy ghi <b>tính cho ngày ca 20/12</b>.</figcaption>
+  </figure>
+  <div class="note info">Phiếu đã ghi trước tối 21/12 giữ nguyên ngày cũ, nên vài đêm trước đó vẫn có thể hiện thành hai nhóm.</div>
+
+  <h2 id="chonca">2 · Máy tự chọn ca, sai thì đổi</h2>
+  <div class="card">
+    <p>Ở màn <b>Lấy</b>, tới bước <b>Cân · chụp · ghi</b> (sau khi chọn nguồn và số lô) có thẻ <b>Ca</b> trên cùng. Dưới tên ca là dòng chữ nhỏ cho biết máy dựa vào đâu:</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Dòng chữ trên máy</th><th>Nghĩa là</th></tr></thead>
+      <tbody>
+        <tr><td><b>tự nhận theo chấm công của bạn</b></td><td>Ca bạn đang chấm công (đã vào, chưa ra).</td></tr>
+        <tr><td><b>tự nhận theo phiếu chèn trước của bạn</b></td><td>Ca trên phiếu chèn gần nhất bạn ghi, và ca đó đang chạy (hoặc còn dưới 2 tiếng nữa là vào ca).</td></tr>
+        <tr><td><b>tự nhận theo giờ hiện tại</b></td><td>Không có hai thứ trên: máy chọn theo giờ trong ngày.</td></tr>
+        <tr><td><b>bạn chọn</b></td><td>Bạn đã bấm Đổi ca.</td></tr>
+      </tbody>
+    </table></div>
+    <ol class="steps">
+      <li><b>Nhìn dòng Ca trước khi bấm Ghi</b>, nhất là lúc giao ca: sát giờ đổi ca, máy có thể chọn sẵn <b>ca sắp vào</b>.</li>
+      <li><b>Sai ca</b> thì bấm <span class="btn">Đổi ca</span> rồi chạm tên ca. Ở màn xanh "Đã ghi", bấm <span class="btn">Lấy lần …</span> thì máy giữ ca bạn chọn. Về trang chính rồi mới bấm Lấy lần … thì máy chọn ca lại từ đầu: nhìn dòng Ca trước khi ghi.</li>
+      <li><b>Để màn mở qua giờ đổi ca</b>: nếu lúc bấm Ghi máy nhận ra ca khác thì máy báo như dưới đây và <b>chưa ghi gì</b>; xem lại ca rồi bấm Ghi lần nữa. <b>Không phải lúc nào máy cũng báo</b> (ví dụ bạn chưa chấm ra ca cũ, hoặc đã tự chọn ca), nên vẫn phải nhìn dòng Ca.
+        <div class="msg">Ca trước đó đã hết giờ, máy đổi sang Ca 1 (Ngắn). Kiểm tra lại ca rồi bấm Ghi.</div></li>
+    </ol>
+  </div>
+
+  <h2 id="lichsu">3 · Xem lịch sử chèn theo mã hàng</h2>
+  <p>Xem một mã hàng đã được chèn bao nhiêu kg, vào ca nào, ai lấy. Có ba chỗ bấm vào:</p>
+  <div class="two">
+    <div class="card">
+      <h3 style="margin-top:0">Cách 1 · Ở trang chính</h3>
+      <p>Trên thẻ lệnh đang chạy có nút <span class="btn">Lịch sử chèn của mã</span> ngay dưới tên mã (lệnh gộp nhiều mã thì mỗi mã một nút).</p>
+      <figure><img src="hang-chen/17-nut-lich-su-chen.jpeg" alt="Trang chính Hàng chèn, thẻ lệnh VD-12 có nút Lịch sử chèn của mã"></figure>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Cách 2 · Ở Lịch sử phiếu</h3>
+      <p>Trang chính → <span class="btn">Lịch sử phiếu</span> → tab <b>Theo mã hàng</b> → chạm mã cần xem. Dấu ● là mã đang chạy.</p>
+      <figure><img src="hang-chen/18-lich-su-theo-ma.jpeg" alt="Tab Theo mã hàng: chọn mã, tổng kg đã chèn và danh sách từng lần theo ca"></figure>
+    </div>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Cách 3 · Ngay lúc đang lấy hàng</h3>
+    <p>Ở bước <b>Cân · chụp · ghi</b>, dòng <b>Lịch sử chèn</b> kèm tên mã nằm trên khung chụp ảnh (đang chạy nhiều lệnh mà chưa thấy thì chạm chọn lệnh trước). Chạm vào, lịch sử mở đè lên, <b>số cân và ảnh đang nhập không mất</b>. Xem xong bấm <span class="btn">Quay lại phiếu đang lấy</span> hoặc nút Back của máy.</p>
+    <figure><img src="hang-chen/20-dong-lich-su-man-lay.jpeg" alt="Dòng Lịch sử chèn VD-12: số lần, số kg, lần cuối"></figure>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">Đọc màn lịch sử</h3>
+    <ul class="tight">
+      <li><b>Số to</b> là tổng kg đã chèn vào mã: kg lấy trừ kg trả, của mọi lần chưa hủy (kể cả chưa ký xong). Phiếu chèn chung nhiều mã thì chia đều. Tính theo <b>số cân</b>, không quy ra bành.</li>
+      <li>Dưới số to: số lần, số ngày, lần cuối, và kg theo <b>Bể Slap / Máy Mix / băng tải</b>.</li>
+      <li>Chữ cam <b>"… lần còn ở dây chuyền"</b>: lấy rồi chưa trả, máy đang tạm tính theo kg lấy.</li>
+      <li>Danh sách gom theo <b>ngày ca và ca</b>, mới nhất ở trên. <b>L1, L2…</b> là thứ tự lấy của mã này trong ca; kèm giờ, pallet, số lô, người lấy, kg. Phiếu chưa được thủ kho nhận có thêm nhãn trạng thái.</li>
+      <li>Chạm một dòng để mở phiếu; riêng khi mở lịch sử từ màn Lấy thì chạm dòng không mở phiếu. Muốn số mới nhất thì bấm <span class="btn">Làm mới</span> ở cuối trang.</li>
+    </ul>
+  </div>
+
+  <h2 id="mankhac">4 · Màn khác cũng tính theo ngày ca</h2>
+  <div class="card">
+    <ul class="tight">
+      <li><b>Lịch sử phiếu → Theo ngày</b>: mở sẵn ngày ca máy đang đoán, nên sau 0 giờ vẫn là ca đêm. Từ khoảng 05:30 máy có thể chuyển sang ngày mới (ca sáng): muốn xem ca đêm thì chọn ngày hôm trước.</li>
+      <li><b>Thành phẩm</b>: lô ép trong ca đêm cộng vào phiếu ca của ngày ca bắt đầu (màn ghi "tính cho ngày ca …"). Ca đêm tan rồi mới nhập thì nhìn ô <b>Ca làm việc</b>: máy có thể đã chọn sẵn ca sáng, bấm <b>Đổi ca</b> chọn lại ca đêm. Nhập ngay trong buổi sáng; để tới chiều là máy có thể tính vào đêm mới.</li>
+      <li><b>Nhập lô chèn từ hàng chuẩn</b>: máy ghi xuất bành vào phiếu ca của ngày ca đó, nên phiếu ca phải đã mở và còn <b>NHÁP</b> (chưa ký).</li>
+      <li><b>Máy tính, Lấy đầu ca</b>: bắt buộc chọn <b>Ca</b>; ô <b>Ngày ca</b> tự điền theo ca, sửa được.</li>
+      <li><b>Máy tính, Sổ ca</b> (phiếu mới): chọn ca thì ngày tự đổi theo ca, trừ khi bạn đã tự chọn ngày.</li>
+    </ul>
+  </div>
+
+  <h2 id="hoi">5 · Hỏi nhanh</h2>
+  <div class="tbl"><table>
+    <thead><tr><th style="width:42%">Gặp</th><th>Làm gì</th></tr></thead>
+    <tbody>
+      <tr><td>Không thấy nút Lịch sử chèn hay tab Theo mã hàng</td><td>Đóng hẳn app rồi mở lại. Nút ở trang chính chỉ có khi đang có lệnh chạy; không có lệnh thì dùng cách 2.</td></tr>
+      <tr><td>Tên ca ở đầu trang chính khác ca đang làm</td><td>Đó là ca của lần chèn gần nhất. Ca ghi vào phiếu là ca hiện ở màn Lấy.</td></tr>
+      <tr><td>Vừa ghi xong mới thấy sai ca</td><td>Phiếu đã ghi không đổi ca được. Về trang chính, chạm dòng <b>L…</b> vừa ghi (mở ra màn Trả), kéo xuống cuối bấm <b>Lấy nhầm? Hủy phiếu</b> rồi <b>Xác nhận hủy</b>. Sau đó lấy lại và chọn đúng ca. Lấy lại phải cân và chụp lại, nên làm khi pallet còn ở cân.</td></tr>
+      <tr><td>Số kg ở lịch sử khác màn Tổng kết mã</td><td>Số to ở Tổng kết mã chỉ cộng phiếu thủ kho đã nhận; lịch sử cộng mọi lần chưa hủy.</td></tr>
+      <tr><td>Phiếu bàn giao từ ca trước ghi "Chưa gắn ca"</td><td>Phiếu giữ ngày ca cũ cho tới khi ca sau trả. Lúc trả, xem thẻ <b>Ca nhận bàn giao</b>: máy chọn sẵn ca theo giờ, không đúng ca của mình thì bấm <b>Đổi ca</b>. Trả lúc cuối ca; ca đêm phải trả <b>trước 07:00</b> sáng, muộn hơn thì phiếu bị ghi sang ngày mới.</td></tr>
+    </tbody>
+  </table></div>
+
+  <p>Cách lấy, trả, ký và Sổ pallet: xem <a href="huong-dan-hang-chen.html">hướng dẫn Hàng chèn đầy đủ</a>.</p>
+
+  <footer>Tài liệu nội bộ Cao su Huy Anh · Huy Anh ERP · Ảnh chụp giao diện ngày 21/12/2026; tên người, mã hàng, số lô và số kg trong ảnh là ví dụ.</footer>
+</div>
+</body>
+</html>

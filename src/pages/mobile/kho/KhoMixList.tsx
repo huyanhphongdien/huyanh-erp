@@ -1,12 +1,16 @@
 // ============================================================================
-// KhoMixList — danh sách / lịch sử phiếu chèn trên điện thoại: theo ngày, theo trạng thái, theo lô.
+// KhoMixList — danh sách / lịch sử phiếu chèn trên điện thoại: theo ngày, theo trạng thái, theo lô;
+//   tab "Theo mã hàng" (?view=ma&ma=…) = lịch sử chèn của một mã nguyên liệu (KhoMixMaLichSu).
 // File: src/pages/mobile/kho/KhoMixList.tsx · Route: /m/kho/chen/phieu
 // ============================================================================
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useAuthStore } from '../../../stores/authStore'
 import { mixService, MIX_ISSUE_STATUS_LABELS, MIX_SOURCE_LABELS, type MixIssue } from '../../../services/wms/mixService'
+import { ngayCa } from '../../../utils/ngayCa'
 import { FacilitySelect, fmtD, fmtKg, todayLocal, useKhoFacility } from './khoCommon'
-import { I } from './khoMixUtil'
+import { detectShift, I } from './khoMixUtil'
+import { LichSuTheoMa } from './KhoMixMaLichSu'
 import './khoMix.css'
 
 const CHIP: Record<MixIssue['status'], string> = { issued: 'ok', returned: 'amb', submitted: 'amb', qc_confirmed: 'blue', received: 'mut', cancelled: 'red' }
@@ -15,17 +19,30 @@ const hm = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleTime
 
 export default function KhoMixList() {
   const nav = useNavigate()
-  const [sp] = useSearchParams()
+  const [sp, setSp] = useSearchParams()
   const lotId = sp.get('lot')
+  const theoMa = !lotId && sp.get('view') === 'ma'
   const { facilities, facilityId, facility, setFacilityId } = useKhoFacility()
   const [filter, setFilter] = useState<Filter>(lotId ? 'mo' : 'ngay')
   const [date, setDate] = useState(todayLocal())
+  const daChonNgay = useRef(false)   // người dùng tự chọn ngày thì không đổi theo ca nữa
+  const user = useAuthStore((s) => s.user)
   const [rows, setRows] = useState<MixIssue[]>([])
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState<string | null>(null)
 
+  // "Theo ngày" mặc định mở đúng NGÀY CA đang chạy (ca đêm sau 0 giờ: phiếu nằm ở hôm trước)
+  useEffect(() => {
+    if (!facilityId || lotId) return
+    let alive = true
+    detectShift(user?.employee_id || null, facilityId, { doanCaSapVao: true }).then((d) => { if (alive && d.pick && !daChonNgay.current) setDate(ngayCa(d.pick)) }).catch(() => { /* giữ hôm nay */ })
+    return () => { alive = false }
+  }, [facilityId, lotId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const luot = useRef(0)   // ngày mặc định đổi theo ca ngay sau lần tải đầu → chỉ nhận kết quả của lần tải mới nhất
   const load = useCallback(async () => {
-    if (!facilityId) return
+    if (!facilityId || theoMa) return
+    const n = ++luot.current
     setLoading(true); setErr(null)
     try {
       const opts: Parameters<typeof mixService.listIssues>[0] = { facilityId, lotId: lotId || null, limit: 150 }
@@ -34,10 +51,11 @@ export default function KhoMixList() {
       else if (filter === 'mo') opts.status = ['issued', 'returned', 'submitted', 'qc_confirmed']
       else if (filter === 'nhan') opts.status = ['received']
       else opts.status = ['cancelled']
-      setRows(await mixService.listIssues(opts))
-    } catch (e: any) { setErr(e?.message || 'Không tải được phiếu') }
-    finally { setLoading(false) }
-  }, [facilityId, filter, date, lotId])
+      const r = await mixService.listIssues(opts)
+      if (n === luot.current) setRows(r)
+    } catch (e: any) { if (n === luot.current) setErr(e?.message || 'Không tải được phiếu') }
+    finally { if (n === luot.current) setLoading(false) }
+  }, [facilityId, filter, date, lotId, theoMa])
   useEffect(() => { load() }, [load])
 
   const tong = useMemo(() => ({ nhan: rows.filter((i) => i.status === 'received').reduce((s, i) => s + (i.kg_used ?? 0), 0), cho: rows.filter((i) => ['returned', 'submitted', 'qc_confirmed'].includes(i.status)).reduce((s, i) => s + (i.kg_used ?? 0), 0), day: rows.filter((i) => i.status === 'issued').reduce((s, i) => s + i.kg_out, 0) }), [rows])
@@ -46,10 +64,18 @@ export default function KhoMixList() {
     <div className="kmx">
       <header className="kmx-hd">
         <button type="button" className="kmx-back" aria-label="Về hàng chèn" onClick={() => nav('/m/kho/chen')}>{I.back}</button>
-        <div className="kmx-hd-txt"><span className="kmx-eyebrow">Hàng chèn · {facility?.code || ''}</span><span className="kmx-title">{lotId ? `Phiếu của lô ${rows[0]?.lot_code || ''}` : 'Phiếu chèn'}</span></div>
+        <div className="kmx-hd-txt"><span className="kmx-eyebrow">Hàng chèn · {facility?.code || ''}</span><span className="kmx-title">{lotId ? `Phiếu của lô ${rows[0]?.lot_code || ''}` : theoMa ? 'Lịch sử theo mã' : 'Phiếu chèn'}</span></div>
         <FacilitySelect value={facilityId} onChange={setFacilityId} facilities={facilities} />
       </header>
       <div className="kmx-body"><div className="kmx-inner">
+        {!lotId && (
+          <div className="kmx-tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={!theoMa} className={theoMa ? '' : 'on'} onClick={() => setSp({}, { replace: true })}>Theo phiếu</button>
+            <button type="button" role="tab" aria-selected={theoMa} className={theoMa ? 'on' : ''} onClick={() => setSp({ view: 'ma' }, { replace: true })}>Theo mã hàng</button>
+          </div>
+        )}
+        {theoMa ? (facilityId ? <LichSuTheoMa key={facilityId} facilityId={facilityId} maChon={sp.get('ma')} onChon={(ma) => setSp({ view: 'ma', ma }, { replace: true })} /> : <div className="kmx-skel" />) : (
+        <>
         {err && <div className="kmx-msg err">{err}</div>}
         {lotId ? (
           <Link to="/m/kho/chen/phieu" className="kmx-pill" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }}>Bỏ lọc theo lô</Link>
@@ -58,7 +84,7 @@ export default function KhoMixList() {
             <div className="kmx-seg">
               {([['ngay', 'Theo ngày'], ['mo', 'Đang mở'], ['nhan', 'Đã nhận'], ['huy', 'Đã hủy']] as [Filter, string][]).map(([k, t]) => <button key={k} type="button" className={filter === k ? 'on' : ''} style={{ minWidth: 0, height: 40, fontSize: 13 }} onClick={() => setFilter(k)}>{t}</button>)}
             </div>
-            {filter === 'ngay' && <input className="kmx-text" type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value || todayLocal())} aria-label="Ngày" />}
+            {filter === 'ngay' && <input className="kmx-text" type="date" value={date} max={todayLocal()} onChange={(e) => { daChonNgay.current = true; setDate(e.target.value || todayLocal()) }} aria-label="Ngày" />}
           </>
         )}
         <section className="kmx-card kmx-grid3" style={{ display: 'grid' }} aria-label="Tổng">
@@ -83,6 +109,8 @@ export default function KhoMixList() {
             </span>
           </Link>
         ))}
+        </>
+        )}
       </div></div>
     </div>
   )

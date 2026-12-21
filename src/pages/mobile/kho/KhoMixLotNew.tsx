@@ -13,7 +13,8 @@ import { mixService, MIX_SOURCE_LABELS, type MixLot, type MixNguonLoi, type MixN
 import type { OpsShiftOption } from '../../../services/opsService'
 import { fgLotService, FG_QC_LABELS, type FgLot } from '../../../services/wms/fgLotService'
 import { fmtD, fmtKg, todayLocal, useKhoFacility } from './khoCommon'
-import { detectShift, hhmm, I, type ShiftPick } from './khoMixUtil'
+import { caMoiNeuHetGio, chonTay, detectShift, hhmm, I, type ShiftPick } from './khoMixUtil'
+import { ngayCa } from '../../../utils/ngayCa'
 import './khoMix.css'
 
 const GRADES = ['SVR 3L', 'SVR 5', 'SVR 10', 'SVR 20', 'SVR CV50', 'SVR CV60', 'SVR L', 'RSS 3', 'SBR 1502']
@@ -61,7 +62,7 @@ export default function KhoMixLotNew() {
   useEffect(() => {
     if (!facilityId) return
     let alive = true
-    Promise.all([mixService.listNguonLoi(facilityId), mixService.listNguonQc(facilityId), mixService.listNguonTp(facilityId), detectShift(user?.employee_id || null), fgLotService.list(facilityId, { qc: ['cxl', 'loai'], onlyTon: true }).catch(() => [] as FgLot[]),
+    Promise.all([mixService.listNguonLoi(facilityId), mixService.listNguonQc(facilityId), mixService.listNguonTp(facilityId), detectShift(user?.employee_id || null, facilityId), fgLotService.list(facilityId, { qc: ['cxl', 'loai'], onlyTon: true }).catch(() => [] as FgLot[]),
       fgLotService.list(facilityId, { qc: ['dat'], onlyTon: true }).catch(() => [] as FgLot[]), mixService.listLots(facilityId, true).catch(() => [] as MixLot[])])
       .then(([a, b, c, d, f, g, h]) => { if (!alive) return; setLoi(a); setQc(b); setTp(c); setShifts(d.shifts); setShift(d.pick); setTpLoi(f); setFgDat(g); setExisting(h) })
       .catch((e) => alive && setMsg(e?.message || 'Không tải được nguồn hàng'))
@@ -119,7 +120,12 @@ export default function KhoMixLotNew() {
     if (!facilityId || !pickTp || !kgOk || !soLoOk) return
     if (!shift) { setMsg('Chọn ca để ghi xuất bành vào phiếu ca'); return }
     setBusy(true); setMsg(null)
-    try { const r = await mixService.layHangChuan({ facilityId, materialId: pickTp.material_id, kg: kgN!, shiftDate: todayLocal(), shiftId: shift.id, note: note.trim() || null, soLo: soLoClean }); done(`Đã chuyển ${r.banh} bành ${r.material} · lô ${soLoClean} (${fmtKg(r.kg)} kg) sang kho chèn, phiếu ca đã ghi xuất bành`) }
+    try {
+      // máy mở sẵn qua giờ đổi ca → nhận lại ca; ca đổi thì xem lại rồi bấm ghi lần nữa
+      const caMoi = await caMoiNeuHetGio(shift, user?.employee_id || null, facilityId)
+      if (caMoi) { setShift(caMoi); setMsg(`Ca trước đó đã hết giờ, máy đổi sang ${caMoi.name}. Kiểm tra lại ca rồi ghi.`); return }
+      const r = await mixService.layHangChuan({ facilityId, materialId: pickTp.material_id, kg: kgN!, shiftDate: ngayCa(shift), shiftId: shift.id, note: note.trim() || null, soLo: soLoClean }); done(`Đã chuyển ${r.banh} bành ${r.material} · lô ${soLoClean} (${fmtKg(r.kg)} kg) sang kho chèn, phiếu ca đã ghi xuất bành`)
+    }
     catch (e: any) { setMsg(e?.message || 'Không chuyển được') }
     finally { setBusy(false) }
   }
@@ -276,10 +282,10 @@ export default function KhoMixLotNew() {
             {kgBox('kg-tp', banhTp ? `= ${banhTp} bành × ${pickTp.weight_per_unit} kg = ${fmtKg(banhTp * (pickTp.weight_per_unit || 0))} kg (làm tròn theo bành)` : 'Máy quy ra số bành theo cỡ bành')}
             <section className="kmx-card" aria-label="Ca ghi xuất bành" style={{ gap: 10, borderColor: shift ? '#E5E7EB' : '#FECACA' }}>
               <div className="kmx-row">
-                <span className="kmx-col"><span className="kmx-lbl">Ghi xuất bành vào phiếu ca</span><span className="kmx-strong" style={{ fontSize: 15 }}>{shift ? `${shift.name}${shift.start_time ? ` · ${hhmm(shift.start_time)}–${hhmm(shift.end_time)}` : ''}` : 'Chưa chọn ca'}</span><span className="kmx-sm">Phiếu ca của ca này phải đang là NHÁP (chưa ký)</span></span>
+                <span className="kmx-col"><span className="kmx-lbl">Ghi xuất bành vào phiếu ca</span><span className="kmx-strong" style={{ fontSize: 15 }}>{shift ? `${shift.name}${shift.start_time ? ` · ${hhmm(shift.start_time)}–${hhmm(shift.end_time)}` : ''}` : 'Chưa chọn ca'}</span><span className="kmx-sm">Phiếu ca{shift ? ` ngày ${fmtD(ngayCa(shift))}` : ''} của ca này phải đang là NHÁP (chưa ký)</span></span>
                 <button type="button" className="kmx-pill sm" onClick={() => setPickShift((v) => !v)}>{pickShift ? 'Đóng' : 'Đổi ca'}</button>
               </div>
-              {pickShift && <div className="kmx-seg">{shifts.map((s) => <button key={s.id} type="button" className={shift?.id === s.id ? 'on' : ''} onClick={() => { setShift({ id: s.id, name: s.name, code: s.code, start_time: s.start_time, end_time: s.end_time, nguon: 'tay' }); setPickShift(false) }}>{s.name}</button>)}</div>}
+              {pickShift && <div className="kmx-seg">{shifts.map((s) => <button key={s.id} type="button" className={shift?.id === s.id ? 'on' : ''} onClick={() => { setShift(chonTay(s)); setPickShift(false) }}>{s.name}</button>)}</div>}
             </section>
           </>
         )}

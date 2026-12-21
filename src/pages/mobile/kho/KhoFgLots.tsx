@@ -4,7 +4,7 @@
 // Hệ kmx-* (Đợt 3 audit UI 17/11/2026 — trước một màn trộn ops-* và kmx-*).
 // File: src/pages/mobile/kho/KhoFgLots.tsx · Route: /m/kho/tp
 // ============================================================================
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuthStore } from '../../../stores/authStore'
 import { fgLotService, goiYSoLoKeTiep, FG_QC_CHIP, FG_QC_LABELS, type FgLot, type FgStockByMaterial } from '../../../services/wms/fgLotService'
@@ -15,7 +15,8 @@ import { useRawRole } from '../../../hooks/useRawRole'
 import { dichLoiHeThong } from '../../../utils/dichLoiHeThong'
 import { fmtNum } from '../../../utils/format'
 import { FacilitySelect, KHO_TEAMS, KhoLimitNote, KhoToast, Msg, fmtD, fmtKg, teamLabel, todayLocal, useKhoFacility, useKhoTeam } from './khoCommon'
-import { I, detectShift, hhmm, type ShiftPick } from './khoMixUtil'
+import { I, caMoiNeuHetGio, chonTay, detectShift, giuCaTay, hhmm, type ShiftPick } from './khoMixUtil'
+import { caDangChay, ngayCa } from '../../../utils/ngayCa'
 import './khoMix.css'
 
 const LIMIT_LO = 200   // lô TP tải một lần (mới nhất trước) — chạm trần thì báo
@@ -27,6 +28,7 @@ export default function KhoFgLots() {
   const [stock, setStock] = useState<FgStockByMaterial[]>([])
   const [lots, setLots] = useState<FgLot[]>([])
   const [date, setDate] = useState(todayLocal())
+  const daChonNgay = useRef(false)   // người dùng tự chọn ngày thì không đổi theo ca nữa
   const [filter, setFilter] = useState<'ngay' | 'loi' | 'chua_kiem'>('ngay')
   const [loading, setLoading] = useState(true)
   const [loadErr, setLoadErr] = useState<string | null>(null)
@@ -47,23 +49,32 @@ export default function KhoFgLots() {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const luot = useRef(0)   // ngày mặc định đổi theo ca ngay sau lần tải đầu → chỉ nhận kết quả của lần tải mới nhất
   const load = useCallback(async () => {
     if (!facilityId) return
+    const n = ++luot.current
     setLoading(true); setLoadErr(null)
     try {
       const [s, l] = await Promise.all([fgLotService.stockByMaterial(facilityId), filter === 'ngay' ? fgLotService.list(facilityId, { date, status: ['ton', 'het'], limit: LIMIT_LO }) : filter === 'loi' ? fgLotService.list(facilityId, { qc: ['cxl', 'loai'], onlyTon: true, limit: LIMIT_LO }) : fgLotService.list(facilityId, { qc: ['chua_kiem'], onlyTon: true, limit: LIMIT_LO })])
-      setStock(s); setLots(l)
-    } catch (e: any) { setLoadErr(dichLoiHeThong(e, 'Không tải được thành phẩm')) }
-    finally { setLoading(false) }
+      if (n === luot.current) { setStock(s); setLots(l) }
+    } catch (e: any) { if (n === luot.current) setLoadErr(dichLoiHeThong(e, 'Không tải được thành phẩm')) }
+    finally { if (n === luot.current) setLoading(false) }
   }, [facilityId, date, filter])
   useEffect(() => { load() }, [load])
+  // mặc định mở đúng NGÀY CA đang chạy (ca đêm sau 0 giờ: lô nằm ở hôm trước)
+  useEffect(() => {
+    if (!facilityId) return
+    let alive = true
+    detectShift(user?.employee_id || null, facilityId).then((d) => { if (alive && d.pick && !daChonNgay.current) setDate(ngayCa(d.pick)) }).catch(() => { /* giữ hôm nay */ })
+    return () => { alive = false }
+  }, [facilityId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function openAdd() {
     if (!facilityId) return
     setAdding(true); setMsg(null)
     try {
-      const [m, r, d] = await Promise.all([shiftBookService.listMaterials(), rawLotService.list(facilityId, { onlyWithStock: false }), detectShift(user?.employee_id || null)])
-      setMaterials(m.filter((x) => x.weightPerUnit && !['CHEN'].includes(x.code))); setRawLots(r.filter((x) => x.trang_thai === 'dang_chay' || x.trang_thai === 'san_sang' || x.trang_thai === 'trong' || x.trang_thai === 'da_chay_xong').slice(0, 20)); setShifts(d.shifts); setShift(d.pick)
+      const [m, r, d] = await Promise.all([shiftBookService.listMaterials(), rawLotService.list(facilityId, { onlyWithStock: false }), detectShift(user?.employee_id || null, facilityId)])
+      setMaterials(m.filter((x) => x.weightPerUnit && !['CHEN'].includes(x.code))); setRawLots(r.filter((x) => x.trang_thai === 'dang_chay' || x.trang_thai === 'san_sang' || x.trang_thai === 'trong' || x.trang_thai === 'da_chay_xong').slice(0, 20)); setShifts(d.shifts); setShift((cur) => giuCaTay(cur, d.pick))
       const dc = r.find((x) => x.trang_thai === 'dang_chay'); if (dc) setRawLotId(dc.raw_lot_id)
     } catch (e: any) { setMsg({ ok: false, text: dichLoiHeThong(e, 'Không tải được danh mục') }) }
   }
@@ -79,9 +90,17 @@ export default function KhoFgLots() {
     if (!facilityId || !materialId || !banhOk || !shift) return
     setBusy(true); setMsg(null)
     try {
-      await fgLotService.taoLo({ facilityId, soLo, materialId, soBanh: banhN!, shiftDate: todayLocal(), shiftId: shift.id, team: team.trim() || null, rawLotId: rawLotId || null, coChen, note: note.trim() || null })
-      setMsg({ ok: true, text: `✅ Lô ${soLo.toUpperCase()} · ${material?.name} · ${banhN} bành (${fmtKg(kgTinh)} kg) đã vào kho TP, phiếu ca đã cộng` })
-      setSoLo(''); setSoBanh(''); setNote(''); setCoChen(false); setAdding(false); await load()
+      // máy mở sẵn qua giờ đổi ca → nhận lại ca; ca đổi thì xem lại rồi bấm ghi lần nữa.
+      // Riêng ca tự nhận tan chưa quá 1 tiếng thì giữ: lô vừa ép là của ca đó.
+      const vuaXong = shift.nguon !== 'tay' && caDangChay(shift, ngayCa(shift), new Date(), 0, 60)
+      const caMoi = vuaXong ? null : await caMoiNeuHetGio(shift, user?.employee_id || null, facilityId)
+      if (caMoi) { setShift(caMoi); setMsg({ ok: false, text: `Ca trước đó đã hết giờ, máy đổi sang ${caMoi.name}. Kiểm tra lại ca rồi bấm ghi.` }); return }
+      const ngay = ngayCa(shift)
+      await fgLotService.taoLo({ facilityId, soLo, materialId, soBanh: banhN!, shiftDate: ngay, shiftId: shift.id, team: team.trim() || null, rawLotId: rawLotId || null, coChen, note: note.trim() || null })
+      setMsg({ ok: true, text: `✅ Lô ${soLo.toUpperCase()} · ${material?.name} · ${banhN} bành (${fmtKg(kgTinh)} kg) đã vào kho TP, phiếu ca ngày ${fmtD(ngay)} đã cộng` })
+      setSoLo(''); setSoBanh(''); setNote(''); setCoChen(false); setAdding(false)
+      if (filter === 'ngay' && ngay !== date) setDate(ngay)   // đổi ngày xem → tự tải lại
+      else await load()
     } catch (e: any) { setMsg({ ok: false, text: dichLoiHeThong(e, 'Không ghi được') }) }
     finally { setBusy(false) }
   }
@@ -125,10 +144,10 @@ export default function KhoFgLots() {
             </div>
             {material && <div className="kmx-tint"><span>{material.name} · {fmtNum(material.weightPerUnit, 2)} kg/bành</span><span className="kmx-num sm">{kgTinh !== null ? `${fmtKg(kgTinh)} kg` : '—'}</span></div>}
             <div className="kmx-row">
-              <span className="kmx-col"><span className="kmx-lbl">Ca làm việc</span><span className="kmx-strong" style={{ fontSize: 14 }}>{shift ? `${shift.name}${shift.start_time ? ` · ${hhmm(shift.start_time)}–${hhmm(shift.end_time)}` : ''}` : 'Chưa chọn ca'}</span></span>
+              <span className="kmx-col"><span className="kmx-lbl">Ca làm việc</span><span className="kmx-strong" style={{ fontSize: 14 }}>{shift ? `${shift.name}${shift.start_time ? ` · ${hhmm(shift.start_time)}–${hhmm(shift.end_time)}` : ''}` : 'Chưa chọn ca'}</span>{shift && ngayCa(shift) !== todayLocal() && <span className="kmx-sm">tính cho ngày ca {fmtD(ngayCa(shift))}</span>}</span>
               <button type="button" className="kmx-pill sm" onClick={() => setPickShift((v) => !v)}>{pickShift ? 'Đóng' : 'Đổi ca'}</button>
             </div>
-            {pickShift && <div className="kmx-seg">{shifts.map((s) => <button key={s.id} type="button" className={shift?.id === s.id ? 'on' : ''} onClick={() => { setShift({ id: s.id, name: s.name, code: s.code, start_time: s.start_time, end_time: s.end_time, nguon: 'tay' }); setPickShift(false) }}>{s.name}</button>)}</div>}
+            {pickShift && <div className="kmx-seg">{shifts.map((s) => <button key={s.id} type="button" className={shift?.id === s.id ? 'on' : ''} onClick={() => { setShift(chonTay(s)); setPickShift(false) }}>{s.name}</button>)}</div>}
             <div className="kmx-col" style={{ gap: 6 }}>
               <span className="kmx-lbl">Tổ (theo tổ trưởng)</span>
               <div className="kmx-seg" role="group" aria-label="Tổ">{KHO_TEAMS.map((t) => <button key={t} type="button" className={team === t ? 'on' : ''} aria-pressed={team === t} onClick={() => setTeam(t)}>{teamLabel(t)}</button>)}</div>
@@ -147,7 +166,7 @@ export default function KhoFgLots() {
         <div className="kmx-seg" role="group" aria-label="Lọc lô">
           {([['ngay', 'Theo ngày'], ['chua_kiem', 'Chưa kiểm'], ['loi', 'Lỗi (CXL/Loại)']] as const).map(([k, t]) => <button key={k} type="button" className={filter === k ? 'on' : ''} aria-pressed={filter === k} onClick={() => setFilter(k)}>{t}</button>)}
         </div>
-        {filter === 'ngay' && <input className="kmx-text" type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value || todayLocal())} aria-label="Ngày" />}
+        {filter === 'ngay' && <input className="kmx-text" type="date" value={date} max={todayLocal()} onChange={(e) => { daChonNgay.current = true; setDate(e.target.value || todayLocal()) }} aria-label="Ngày" />}
         {loading && !lots.length && <div className="kmx-skel" />}
         <KhoLimitNote shown={lots.length} limit={LIMIT_LO}>Đang hiện {LIMIT_LO} lô mới nhất — đổi ngày hoặc bộ lọc để xem lô cũ hơn.</KhoLimitNote>
         {!loading && !loadErr && !lots.length && <div className="kmx-card muted kmx-center" style={{ fontSize: 13 }}>Không có lô</div>}

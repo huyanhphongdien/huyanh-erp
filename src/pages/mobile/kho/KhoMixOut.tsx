@@ -4,7 +4,7 @@
 //   → 3 xem lại & ghi → màn "đã ghi". Ảnh chụp TRƯỚC khi ghi nhờ uuid phiếu sinh sẵn (fn_mix_lay p_id).
 // File: src/pages/mobile/kho/KhoMixOut.tsx · Route: /m/kho/chen/lay
 // ============================================================================
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import OpsQrScanner from '../OpsQrScanner'
 import { useAuthStore } from '../../../stores/authStore'
@@ -18,19 +18,30 @@ import { RAW_SETTINGS_DEFAULT, type RawSettings } from '../../../services/wms/ra
 import type { OpsShiftOption } from '../../../services/opsService'
 import { firstName } from '../opsUtil'
 import { fmtKg, parseKhoScan, todayLocal, useKhoFacility } from './khoCommon'
-import { detectShift, hhmm, I, KmxPhotoTiles, newUuid, Steps, type ShiftPick } from './khoMixUtil'
+import { caMoiNeuHetGio, chonTay, detectShift, giuCaTay, hhmm, I, KmxPhotoTiles, newUuid, nhanNguonCa, Steps, type ShiftPick } from './khoMixUtil'
+import { MaLichSuSheet, MaLichSuTomTat } from './KhoMixMaLichSu'
+import { addDaysStr } from '../../../utils/dateVN'
+import { ngayCa } from '../../../utils/ngayCa'
 import './khoMix.css'
 
 const DEFAULT_TEAMS = ['Vang', 'Hiền']   // tổ gọi theo tổ trưởng: Ca Vang, Ca Hiền
 
+// phiếu chèn hôm qua + hôm nay: ca đêm ghi ở ngày ca bắt đầu, sau 0 giờ vẫn là "hôm qua"
+const taiPhieuCa = (facilityId: string) =>
+  Promise.all([todayLocal(), addDaysStr(todayLocal(), -1)].map((date) => mixService.listIssues({ facilityId, date, limit: 100 })))
+    .then((r) => r.flat().filter((x) => x.status !== 'cancelled'))
+
+const MAN_LAY = { doanCaSapVao: true }   // người đi lấy hàng sát giờ đổi ca là ca sắp vào
+
 export default function KhoMixOut() {
   const nav = useNavigate()
-  const [sp] = useSearchParams()
+  const [sp, setSp] = useSearchParams()
   const { facilityId, facility } = useKhoFacility()
   const user = useAuthStore((s) => s.user)
   const [step, setStep] = useState<1 | 2 | 4>(1)   // 3 (Xem lại) đã gộp vào 2 — owner 17/11: bớt bước
   const [lots, setLots] = useState<MixLot[]>([])
-  const [caIssues, setCaIssues] = useState<MixIssue[]>([])   // các lần đã chèn hôm nay → số lần kế tiếp
+  const [caIssues, setCaIssues] = useState<MixIssue[]>([])   // các lần đã chèn hôm qua + hôm nay → lọc theo ca → số lần kế tiếp
+  const caRef = useRef<HTMLElement | null>(null)   // thẻ Ca và tổ: cuộn tới khi ca bị đổi lúc bấm Ghi
   const [lot, setLot] = useState<MixLot | null>(null)
   const [kg, setKg] = useState('')
   const [soLo, setSoLo] = useState('')   // lô cũ chưa có số lô: tổ gõ, máy ghi vào lô
@@ -78,11 +89,11 @@ export default function KhoMixOut() {
   useEffect(() => {
     if (!facilityId) return
     let alive = true
-    Promise.all([mixService.listLots(facilityId), rawSettingsService.getForFacility(facilityId), detectShift(user?.employee_id || null), rawLotService.maDangChay(facilityId).catch(() => [] as RawLotBalance[]), mixService.listIssues({ facilityId, date: todayLocal(), limit: 100 }).catch(() => [] as MixIssue[]), mixService.listPallets(facilityId, false).catch(() => null)])
+    Promise.all([mixService.listLots(facilityId), rawSettingsService.getForFacility(facilityId), detectShift(user?.employee_id || null, facilityId, MAN_LAY), rawLotService.maDangChay(facilityId).catch(() => [] as RawLotBalance[]), taiPhieuCa(facilityId).catch(() => [] as MixIssue[]), mixService.listPallets(facilityId, false).catch(() => null)])
       .then(([l, s, d, m, ci, pl]) => {
         if (!alive) return
         const ok = l.filter((x) => x.ton_kg > 0.005)
-        setLots(ok); setSettings(s); setShifts(d.shifts); setShift(d.pick); setMaList(m); setCaIssues(ci.filter((x) => x.status !== 'cancelled')); setPallets(pl ?? []); setPalletLoi(pl === null)
+        setLots(ok); setSettings(s); setShifts(d.shifts); setShift(d.pick); setMaList(m); setCaIssues(ci); setPallets(pl ?? []); setPalletLoi(pl === null)
         const pre = sp.get('lot'); const hit = pre ? ok.find((x) => x.id === pre) : null
         if (hit) { setLot(hit); setStep(2) }
       })
@@ -110,7 +121,7 @@ export default function KhoMixOut() {
       if (dc.length === 1) { setMaChon([dc[0].raw_lot_id]); setMaNguon('dang_chay') } else if (maNguon !== null) { setMaChon([]); setMaNguon(null) }
     }
     if (!shift?.id || lenhs.some((g) => g.id === sp.get('lenh'))) { fallback(); return () => { alive = false } }
-    shiftBookService.findReport(facilityId, todayLocal(), shift.id)
+    shiftBookService.findReport(facilityId, ngayCa(shift), shift.id)
       .then((r) => {
         if (!alive) return
         const id = r?.rawLotId
@@ -158,6 +169,10 @@ export default function KhoMixOut() {
   const nhapThem = lot && kgN !== null && kgN > lot.ton_kg + 0.01 ? Math.round((kgN - Math.max(lot.ton_kg, 0)) * 100) / 100 : 0
   const conLai = lot && kgN !== null ? Math.max(lot.ton_kg - kgN, 0) : null
   const teamFinal = team.trim()
+  // lịch sử chèn của mã đang lấy: mở chồng bằng ?xemma= nên nút Back của máy chỉ đóng lớp này, phiếu đang nhập còn nguyên
+  const xemMa = sp.get('xemma')
+  const tenMa = (id: string) => maList.find((x) => x.raw_lot_id === id)?.ma ?? 'mã này'
+  const moXemMa = (id: string) => setSp((p) => { const n = new URLSearchParams(p); n.set('xemma', id); return n })
 
   const chonLo = (l: MixLot) => { setLot(l); setSoLo(''); setMsg(null); setStep(2) }
   const chonNguon = (n: MixSourceType) => { setNguon(n); setSoLoMoi(''); setMsg(null); try { localStorage.setItem('kmx_nguon', n) } catch { /* bỏ qua */ } }
@@ -216,7 +231,14 @@ export default function KhoMixOut() {
     if (!lot || !kgOk || qua || !soLoOk || (dungPallet && !pallet)) return
     setBusy(true); setMsg(null)
     try {
-      await mixService.lay({ id: issueId, lotId: lot.id, kg: kgN!, shiftDate: todayLocal(), shiftId: shift?.id ?? null, team: teamFinal || null, purpose, targetIndex: purpose === 'nang_chi_so' ? targetIndex : null, targetValue: purpose === 'nang_chi_so' && targetValue !== '' ? Number(targetValue) : null, note: note.trim() || null, soLo: lot.so_lo ? null : soLo.trim().toUpperCase(), viTri, rawLotIds: maChon, soBanh: soBanh === '' ? null : soBanhN, grossKg: mode === 'pallet' && !bangTai ? grossN : null, palletKg: null, palletId: dungPallet ? palletId : null })
+      // máy mở sẵn qua giờ đổi ca → nhận lại ca; ca đổi thì để người lấy xem rồi bấm Ghi lại
+      const caMoi = shift ? await caMoiNeuHetGio(shift, user?.employee_id || null, facilityId, MAN_LAY) : null
+      if (caMoi) {
+        setShift(caMoi); setMsg(`Ca trước đó đã hết giờ, máy đổi sang ${caMoi.name}. Kiểm tra lại ca rồi bấm Ghi.`)
+        caRef.current?.scrollIntoView({ block: 'center' })
+        return
+      }
+      await mixService.lay({ id: issueId, lotId: lot.id, kg: kgN!, shiftDate: ngayCa(shift), shiftId: shift?.id ?? null, team: teamFinal || null, purpose, targetIndex: purpose === 'nang_chi_so' ? targetIndex : null, targetValue: purpose === 'nang_chi_so' && targetValue !== '' ? Number(targetValue) : null, note: note.trim() || null, soLo: lot.so_lo ? null : soLo.trim().toUpperCase(), viTri, rawLotIds: maChon, soBanh: soBanh === '' ? null : soBanhN, grossKg: mode === 'pallet' && !bangTai ? grossN : null, palletKg: null, palletId: dungPallet ? palletId : null })
       const i = await mixService.getIssue(issueId)
       setCodeDone(i?.code || ''); setDoneAt(i?.out_at || new Date().toISOString()); setStep(4)
     } catch (e: any) {
@@ -244,7 +266,9 @@ export default function KhoMixOut() {
     setStep(1); setLot(null); setKg(''); setGross(''); setSoBanh(''); setNote('')
     setPalletId(null)
     if (facilityId) mixService.listPallets(facilityId, false).then(setPallets).catch(() => { /* bỏ qua */ })
-    if (facilityId) mixService.listIssues({ facilityId, date: todayLocal(), limit: 100 }).then((ci) => setCaIssues(ci.filter((x) => x.status !== 'cancelled'))).catch(() => { /* bỏ qua */ })
+    if (facilityId) taiPhieuCa(facilityId).then(setCaIssues).catch(() => { /* bỏ qua */ })
+    // ca tự nhận thì nhận lại (có thể đã qua giờ đổi ca); ca chọn tay giữ tới khi hết hạn
+    if (shift?.nguon !== 'tay' || Date.now() >= (shift.hetHan ?? 0)) detectShift(user?.employee_id || null, facilityId, MAN_LAY).then((d) => { if (d.pick) setShift((cur) => giuCaTay(cur, d.pick)) }).catch(() => { /* bỏ qua */ })
     setPhotos([]); setIssueId(newUuid()); setCodeDone(''); setMsg(null)
     setSoLoMoi(''); setKhoCu(false); taiNguon()
     if (facilityId) mixService.listLots(facilityId).then((l) => setLots(l.filter((x) => x.ton_kg > 0.005))).catch(() => { /* bỏ qua */ })
@@ -257,8 +281,9 @@ export default function KhoMixOut() {
     </header>
   )
   const caTo = `${shift?.name || 'Ca ?'}${teamFinal ? ` · Ca ${teamFinal}` : ''}`
-  // các lần đã chèn của ca này (theo ca tự nhận) → lần kế tiếp = n + 1
-  const prevLan = caIssues.filter((x) => (shift ? x.shift_id === shift.id : true) && (!lenhChon || x.lenh_id === lenhChon.id || (!x.lenh_id && x.ma_goc_all === lenhChon.ma_gop))).sort((a, b) => a.out_at.localeCompare(b.out_at))   // số lần đếm theo lệnh
+  // các lần đã chèn của ca này (đúng ngày ca + ca) → lần kế tiếp = n + 1
+  const ngayCuaCa = ngayCa(shift)
+  const prevLan = caIssues.filter((x) => x.shift_date === ngayCuaCa && (!shift || x.shift_id === shift.id) && (!lenhChon || x.lenh_id === lenhChon.id || (!x.lenh_id && x.ma_goc_all === lenhChon.ma_gop))).sort((a, b) => a.out_at.localeCompare(b.out_at))   // số lần đếm theo lệnh
   const lan = prevLan.length + 1
 
   // ── màn 4: đã ghi ──
@@ -373,14 +398,14 @@ export default function KhoMixOut() {
         <Steps cur={2} />
         <div className="kmx-body"><div className="kmx-inner">
           {msg && <div className="kmx-msg err">{msg}</div>}
-          <section className="kmx-card" aria-label="Ca và tổ" style={{ gap: 10 }}>
+          <section ref={caRef} className="kmx-card" aria-label="Ca và tổ" style={{ gap: 10 }}>
             <div className="kmx-row">
-              <span className="kmx-col"><span className="kmx-lbl">Ca</span><span className="kmx-strong" style={{ fontSize: 15 }}>{shift ? `${shift.name}${shift.start_time ? ` · ${hhmm(shift.start_time)}–${hhmm(shift.end_time)}` : ''}` : 'Chưa chọn ca'}</span><span className="kmx-sm" style={{ color: shift ? '#15803D' : '#B45309' }}>{shift?.nguon === 'cham_cong' ? 'tự nhận theo chấm công của bạn' : shift?.nguon === 'gio' ? 'tự nhận theo giờ hiện tại' : shift ? 'bạn chọn' : 'chọn ca để sổ ca tự điền'}</span></span>
+              <span className="kmx-col"><span className="kmx-lbl">Ca</span><span className="kmx-strong" style={{ fontSize: 15 }}>{shift ? `${shift.name}${shift.start_time ? ` · ${hhmm(shift.start_time)}–${hhmm(shift.end_time)}` : ''}` : 'Chưa chọn ca'}</span><span className="kmx-sm" style={{ color: shift ? '#15803D' : '#B45309' }}>{nhanNguonCa(shift) ?? 'chọn ca để sổ ca tự điền'}</span></span>
               <button type="button" className="kmx-pill sm" onClick={() => setPickShift((v) => !v)}>{pickShift ? 'Đóng' : 'Đổi ca'}</button>
             </div>
             {pickShift && (
               <div className="kmx-seg">
-                {shifts.map((s) => <button key={s.id} type="button" className={shift?.id === s.id ? 'on' : ''} onClick={() => { setShift({ id: s.id, name: s.name, code: s.code, start_time: s.start_time, end_time: s.end_time, nguon: 'tay' }); setPickShift(false) }}>{s.name}</button>)}
+                {shifts.map((s) => <button key={s.id} type="button" className={shift?.id === s.id ? 'on' : ''} onClick={() => { setShift(chonTay(s)); setPickShift(false) }}>{s.name}</button>)}
               </div>
             )}
             <div className="kmx-col" style={{ gap: 6 }}>
@@ -497,6 +522,7 @@ export default function KhoMixOut() {
           ) : (
             <div className="kmx-tint" style={{ background: '#FEF3C7', color: '#92400E' }}><span>Chưa khai lệnh đang chạy — phiếu sẽ nằm ở "chưa gắn mã", gắn sau trên máy tính.</span></div>
           )}
+          {facilityId && maChon.map((id) => <MaLichSuTomTat key={id} facilityId={facilityId} rawLotId={id} ma={tenMa(id)} onMo={() => moXemMa(id)} />)}
 
           <section className="kmx-card" aria-label="Chụp ảnh">
             <div className="kmx-row"><span className="kmx-strong" style={{ fontSize: 13 }}>Chụp 2 ảnh ngay tại cân</span><span className={`kmx-chip ${missing.length ? 'red' : 'ok'}`}>{required.length - missing.length}/{required.length} đã chụp</span></div>
@@ -513,6 +539,7 @@ export default function KhoMixOut() {
           <button type="button" className="kmx-btn" disabled={busy || !kgOk || qua || missing.length > 0 || !viTri || !soLoOk || thieuLenh || (dungPallet && !pallet)} onClick={ghi}>{I.check}{busy ? 'Đang ghi…' : !soLoOk ? 'Gõ số lô của lô chèn' : !viTri ? 'Chọn chèn bể Slap, máy Mix hay băng tải' : dungPallet && !pallet ? 'Chạm pallet đang chở hàng' : thieuLenh ? 'Chạm lệnh pallet này chèn vào' : missing.length > 0 ? 'Chụp đủ 2 ảnh rồi ghi' : !kgOk ? 'Gõ số trên cân' : `Ghi lần ${lan} · ${kgTxt(kgN)} kg`}</button>
         </div>
         {scanPallet && <OpsQrScanner onClose={() => setScanPallet(false)} onDetect={onScanPallet} />}
+        {xemMa && facilityId && <MaLichSuSheet facilityId={facilityId} rawLotId={xemMa} ma={tenMa(xemMa)} onDong={() => nav(-1)} />}
       </div>
     )
   }

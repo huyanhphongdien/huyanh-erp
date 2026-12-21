@@ -41,6 +41,7 @@ import {
 import { facilityService, type Facility } from '../../../services/wms/facilityService'
 import { xuatKhoDoiChieuService, type XuatTheoLoai } from '../../../services/wms/xuatKhoDoiChieuService'
 import { shiftService, type Shift } from '../../../services/shiftService'
+import { ngayCa } from '../../../utils/ngayCa'
 import { useAuthStore } from '../../../stores/authStore'
 import PageState from '../../../components/common/PageState'
 import { dichLoiHeThong } from '../../../utils/dichLoiHeThong'
@@ -105,6 +106,7 @@ export default function ShiftBookEntryPage() {
   // Đầu phiếu
   const [facilityId, setFacilityId] = useState<string | undefined>(sp.get('facility') || undefined)
   const [ngay, setNgay] = useState<Dayjs>(sp.get('date') ? dayjs(sp.get('date')) : dayjs())
+  const daChonNgay = useRef(!!sp.get('date'))   // người ghi đã tự chọn ngày → không đổi theo ca
   // KHÔNG đặt sẵn một ca mặc định: chưa ai xác nhận xưởng ép bành chạy ca dài hay ca
   // ngắn, và gõ cứng một mặc định là dựng lại đúng cái sai vừa gỡ.
   const [shiftId, setShiftId] = useState<string | undefined>(sp.get('shift') || undefined)
@@ -536,6 +538,15 @@ export default function ShiftBookEntryPage() {
 
   const nhaMay = facilities.find((f) => f.id === facilityId)
 
+  // Phiếu mới: ngày đi theo ca đã chọn = ngày ca BẮT ĐẦU (ghi sổ ca đêm sau 0 giờ vẫn là hôm trước) —
+  // cùng quy tắc với phiếu chèn, vì DB nối phiếu chèn vào sổ ca theo (nhà máy, ngày, ca).
+  const chonCa = (v: string) => {
+    setShiftId(v)
+    if (report || daChonNgay.current) return
+    const d = ngayCa(shifts.find((s) => s.id === v))
+    setNgay((cur) => (cur.format('YYYY-MM-DD') === d ? cur : dayjs(d)))
+  }
+
   // Danh sách ca cho ô chọn. Nếu phiếu đang mở dùng một ca đã bị TẮT trong danh mục
   // thì ca đó không còn trong `shifts` — mà antd khi không tìm được option khớp sẽ in
   // NGUYÊN uuid ra ô. Ghép thêm một option từ tên ca mà chính phiếu đã mang theo.
@@ -577,14 +588,14 @@ export default function ShiftBookEntryPage() {
           <Col xs={12} md={4}>
             <Text type="secondary" style={{ fontSize: 12 }}>Ngày</Text>
             <DatePicker
-              value={ngay} onChange={(d) => d && setNgay(d)} disabled={!!report}
+              value={ngay} onChange={(d) => { if (d) { daChonNgay.current = true; setNgay(d) } }} disabled={!!report}
               format="DD/MM/YYYY" allowClear={false} style={{ width: '100%' }}
             />
           </Col>
           <Col xs={24} md={7}>
             <Text type="secondary" style={{ fontSize: 12 }}>Ca làm việc</Text>
             <Select
-              value={shiftId} onChange={setShiftId} disabled={!!report}
+              value={shiftId} onChange={chonCa} disabled={!!report}
               placeholder="Chọn ca" style={{ width: '100%' }}
               options={optionsCa}
             />
@@ -674,7 +685,7 @@ export default function ShiftBookEntryPage() {
         <Card size="small" style={{ marginBottom: 12 }} styles={{ body: { padding: '8px 12px' } }}>
           <Space direction="vertical" size={6} style={{ width: '100%' }}>
             <Text type="secondary" style={{ fontSize: 12 }}>
-              Hôm nay có hàng rời nhà máy theo lệnh điều xe — bấm để điền vào cột XUẤT
+              Ngày {ngay.format('DD/MM')} có hàng rời nhà máy theo lệnh điều xe — bấm để điền vào cột XUẤT
             </Text>
             <Space wrap size={8}>
               {lenhXe.map((l) => (

@@ -19,10 +19,11 @@ import { rawLotService, RAW_LOT_TRANG_THAI_LABELS, type LenhChay, type RawLotBal
 import { useMixRole } from '../../../hooks/useMixRole'
 import { usePhoneRedirect } from '../../../hooks/useIsPhone'
 import { useActiveFacilities } from '../../../hooks/useActiveFacilities'
+import { shiftService, type Shift } from '../../../services/shiftService'
+import { ngayCa } from '../../../utils/ngayCa'
 
 const { Title, Text } = Typography
 const fmtKg = (n: number | null | undefined, d = 1) => (n === null || n === undefined ? '—' : n.toLocaleString('vi-VN', { maximumFractionDigits: Math.max(d, 1), minimumFractionDigits: 0 }))   // không làm tròn kg (chủ DN 31/10): giữ số lẻ khi có
-const todayLocal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 const OPEN: MixIssue['status'][] = ['issued', 'returned', 'submitted', 'qc_confirmed']
 
 export default function MixShiftPage() {
@@ -34,7 +35,8 @@ export default function MixShiftPage() {
   const [facilityId, setFacilityId] = useState<string | undefined>(undefined)
   const [facilityInit, setFacilityInit] = useState(false)
   const mixRole = useMixRole(facilityId ?? null)
-  const [date, setDate] = useState(todayLocal())
+  const [ngayTay, setNgayTay] = useState<string | null>(null)   // "Ngày ca" người nhập tự sửa; null = tính theo ca đã chọn
+  const [caGio, setCaGio] = useState<Shift[]>([])               // giờ các ca, để tính ngày ca
   const [openIssues, setOpenIssues] = useState<MixIssue[]>([])
   // theo mã hàng đang chạy (một mã chạy nhiều ngày → không xem theo ngày)
   const [maAll, setMaAll] = useState<RawLotBalance[]>([])
@@ -100,6 +102,10 @@ export default function MixShiftPage() {
     return () => { alive = false }
   }, [facilityId, maId, openIssues])
   useEffect(() => { if (open && !pos.length) rawIssueService.listProductionOrders().then(setPos).catch(() => setPos([])) }, [open, pos.length])
+  useEffect(() => { if (open && !caGio.length) shiftService.getAllActive().then(setCaGio).catch(() => { /* không có giờ ca thì ngày ca = hôm nay */ }) }, [open, caGio.length])
+  useEffect(() => { if (!open) setNgayTay(null) }, [open])
+  // ngày ca = ngày ca bắt đầu (ca đêm nhập sau 0 giờ vẫn là hôm trước), trừ khi người nhập tự sửa
+  const ngayGhi = ngayTay ?? ngayCa(caGio.find((s) => s.id === f.shiftId))   // một giá trị cho cả ô hiện lẫn lúc ghi
   useEffect(() => { if (open && facilityId) rawLotService.maDangChay(facilityId).then(setMaList).catch(() => setMaList([])) }, [open, facilityId])
   const [fgLots, setFgLots] = useState<FgLot[]>([])   // phương án B: chọn lô TP ngay lúc lấy
   useEffect(() => { if (open && facilityId) fgLotService.list(facilityId, { onlyTon: true }).then(setFgLots).catch(() => setFgLots([])) }, [open, facilityId])
@@ -204,6 +210,7 @@ export default function MixShiftPage() {
     if (f.cach === 'nguon' && !f.nguon) { message.warning('Chọn nguồn hàng chèn'); return }
     if (f.cach === 'nguon' && !f.fgLotId && !f.soLoMoi.trim()) { message.warning('Chọn lô TP hoặc gõ số lô trên bao'); return }
     if (!f.viTri) { message.warning('Chọn chèn bể Slap hay chèn máy Mix'); return }
+    if (!f.shiftId) { message.warning('Chọn ca'); return }   // phiếu không ca sẽ bị DB gán lại ngày lúc trả
     if (palletChon && f.grossKg === null) { message.warning(`Gõ số trên cân (cả pallet ${palletChon.code})`); return }
     if (palletChon && kgNet !== null && kgNet <= 0) { message.warning(`Số trên cân phải lớn hơn bì ${fmtKg(palletChon.bi_kg)} kg của ${palletChon.code}`); return }
     if (!kgNet || kgNet <= 0) { message.warning('Nhập kg hàng chèn (hoặc cân cả pallet — bì trừ lúc trả)'); return }
@@ -213,7 +220,7 @@ export default function MixShiftPage() {
       const lotId = f.cach === 'nguon'
         ? await mixService.timHoacTaoLo({ facilityId, sourceType: f.nguon ?? null, soLo: f.fgLotId ? null : f.soLoMoi, fgLotId: f.fgLotId ?? null })
         : f.lotId as string
-      const id = await mixService.lay({ lotId, kg: kgNet, viTri: f.viTri, rawLotIds: f.rawLotIds, soBanh: f.soBanh, grossKg: f.viTri === 'bang_tai' ? null : f.grossKg, palletKg: null, palletId: palletChon ? palletChon.id : null, shiftDate: date, shiftId: f.shiftId ?? null, team: f.team.trim() || null, purpose: f.purpose, targetIndex: f.purpose === 'nang_chi_so' ? f.targetIndex.trim() || null : null, targetValue: f.purpose === 'nang_chi_so' ? f.targetValue : null, productionOrderId: f.poId ?? null, note: f.note.trim() || null })
+      const id = await mixService.lay({ lotId, kg: kgNet, viTri: f.viTri, rawLotIds: f.rawLotIds, soBanh: f.soBanh, grossKg: f.viTri === 'bang_tai' ? null : f.grossKg, palletKg: null, palletId: palletChon ? palletChon.id : null, shiftDate: ngayGhi, shiftId: f.shiftId, team: f.team.trim() || null, purpose: f.purpose, targetIndex: f.purpose === 'nang_chi_so' ? f.targetIndex.trim() || null : null, targetValue: f.purpose === 'nang_chi_so' ? f.targetValue : null, productionOrderId: f.poId ?? null, note: f.note.trim() || null })
       message.success('Đã ghi lấy đầu ca — chụp 2 ảnh ở trang phiếu'); setOpen(false)
       setF({ lotId: undefined, kg: null, shiftId: undefined, team: '', purpose: 'chay_lai', targetIndex: '', targetValue: null, poId: undefined, note: '', rawLotIds: [], soBanh: null, grossKg: null, palletId: undefined, viTri: undefined, cach: 'nguon', nguon: undefined, fgLotId: undefined, soLoMoi: '' })
       navigate(`/wms/chen/phieu/${id}`)
@@ -434,8 +441,8 @@ export default function MixShiftPage() {
             )}
               </>
             )}
-            <Col span={8}><Text>Ngày ca</Text><Input type="date" value={date} onChange={(e) => setDate(e.target.value || todayLocal())} /></Col>
-            <Col span={8}><Text>Ca</Text><Select style={{ width: '100%' }} allowClear value={f.shiftId} onChange={(v) => setF((x) => ({ ...x, shiftId: v }))} options={shifts.map((s) => ({ value: s.id, label: s.name || s.code }))} placeholder="Ca sản xuất" /></Col>
+            <Col span={8}><Text>Ngày ca</Text><Input type="date" value={ngayGhi} onChange={(e) => setNgayTay(e.target.value || null)} /></Col>
+            <Col span={8}><Text>Ca *</Text><Select style={{ width: '100%' }} allowClear value={f.shiftId} onChange={(v) => setF((x) => ({ ...x, shiftId: v }))} options={shifts.map((s) => ({ value: s.id, label: s.name || s.code }))} placeholder="Ca sản xuất" /></Col>
             <Col span={8}><Text>Tổ trưởng (ca của ai)</Text><Select style={{ width: '100%' }} allowClear value={f.team || undefined} onChange={(v) => setF((x) => ({ ...x, team: v ?? '' }))} options={[{ value: 'Vang', label: 'Ca Vang' }, { value: 'Hiền', label: 'Ca Hiền' }]} placeholder="Ca Vang / Ca Hiền" /></Col>
             <Col span={24}><Text>Lệnh sản xuất (tùy chọn)</Text><Select style={{ width: '100%' }} allowClear showSearch optionFilterProp="label" value={f.poId} onChange={(v) => setF((x) => ({ ...x, poId: v }))} options={pos.map((p) => ({ value: p.id, label: `${p.code}${p.target_grade ? ' · ' + p.target_grade : ''}` }))} /></Col>
             <Col span={24}><Text>Ghi chú</Text><Input value={f.note} onChange={(e) => setF((x) => ({ ...x, note: e.target.value }))} /></Col>

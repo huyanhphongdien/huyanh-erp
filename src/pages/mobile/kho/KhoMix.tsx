@@ -11,17 +11,16 @@ import { mixService, MIX_ISSUE_STATUS_LABELS, MIX_SOURCE_LABELS, MIX_VI_TRI_LABE
 import { useMixRole } from '../../../hooks/useMixRole'
 import { rawLotService, type LenhChay, type RawLotBalance, type RawLotChen } from '../../../services/wms/rawLotService'
 import { guiMailKetThuc } from '../../../services/wms/maTongKetMail'
+import { getActiveShifts, type OpsShiftOption } from '../../../services/opsService'
+import { addDaysStr } from '../../../utils/dateVN'
+import { caDangChay } from '../../../utils/ngayCa'
 import { firstName } from '../opsUtil'
 import { FacilitySelect, fmtD, fmtDt, fmtKg, todayLocal, useKhoFacility } from './khoCommon'
-import { I } from './khoMixUtil'
+import { I, MIX_CHIP_NGAN } from './khoMixUtil'
 import './khoMix.css'
 
 const hm = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '')
 const kg1 = (n: number | null | undefined) => (n === null || n === undefined ? '—' : n.toLocaleString('vi-VN', { maximumFractionDigits: 1 }))
-const CHIP: Record<MixIssue['status'], { cls: string; text: string }> = {
-  issued: { cls: 'ok', text: 'Ở dây chuyền' }, returned: { cls: 'amb', text: 'Đã trả · chờ QS ký' }, submitted: { cls: 'gold', text: 'QS đã ký' },
-  qc_confirmed: { cls: 'blue', text: 'QC đã duyệt' }, received: { cls: 'ok', text: 'Đã nhận' }, cancelled: { cls: 'red', text: 'Đã hủy' },
-}
 
 interface Ca { key: string; shift_date: string; shift_id: string | null; shift_name: string; team: string | null; items: MixIssue[]; lastAt: string }
 
@@ -33,6 +32,8 @@ export default function KhoMix() {
   const [bal, setBal] = useState<MixBalance | null>(null)
   const [open, setOpen] = useState<MixIssue[]>([])
   const [today, setToday] = useState<MixIssue[]>([])
+  const [homQua, setHomQua] = useState<MixIssue[]>([])   // phiếu ngày hôm qua: ca đêm qua 0 giờ vẫn là ca này
+  const [dsCa, setDsCa] = useState<OpsShiftOption[]>([])
   const [done, setDone] = useState<MixIssue[]>([])
   const [lots, setLots] = useState<MixLot[]>([])
   const [pallets, setPallets] = useState<MixPallet[]>([])   // Sổ pallet (p19): lưới HC trống / dây chuyền / chưa số kg
@@ -54,10 +55,12 @@ export default function KhoMix() {
     if (!facilityId) return
     setLoading(true); setErr(null)
     try {
-      const [b, o, t, d, l, c, r, m, pl] = await Promise.all([
+      const [b, o, t, hq, ds, d, l, c, r, m, pl] = await Promise.all([
         mixService.balance(facilityId),
         mixService.listIssues({ facilityId, status: ['issued', 'returned', 'submitted', 'qc_confirmed'] }),
         mixService.listIssues({ facilityId, date: todayLocal(), limit: 100 }),
+        mixService.listIssues({ facilityId, date: addDaysStr(todayLocal(), -1), limit: 100 }),
+        getActiveShifts().catch(() => [] as OpsShiftOption[]),
         mixService.listIssues({ facilityId, status: ['received'], limit: 3 }),
         mixService.listLots(facilityId),
         rawLotService.chen(facilityId).catch(() => [] as RawLotChen[]),
@@ -65,17 +68,19 @@ export default function KhoMix() {
         rawLotService.list(facilityId).catch(() => [] as RawLotBalance[]),
         mixService.listPallets(facilityId).catch(() => [] as MixPallet[]),
       ])
-      setBal(b); setOpen(o); setToday(t.filter((x) => x.status !== 'cancelled')); setDone(d); setLots(l); setChenMa(new Map(c.map((x) => [x.ma, x]))); setLenhs(r); setMaMo(m); setPallets(pl)
+      setBal(b); setOpen(o); setToday(t.filter((x) => x.status !== 'cancelled')); setHomQua(hq.filter((x) => x.status !== 'cancelled')); setDsCa(ds); setDone(d); setLots(l); setChenMa(new Map(c.map((x) => [x.ma, x]))); setLenhs(r); setMaMo(m); setPallets(pl)
     } catch (e: any) { setErr(e?.message || 'Không tải được hàng chèn') }
     finally { setLoading(false) }
   }, [facilityId])
   useEffect(() => { load() }, [load])
 
   const me = user?.employee_id || null
-  // gom theo ca: hôm nay + mọi phiếu còn mở; ca có hoạt động mới nhất đứng đầu
+  // gom theo ca: hôm nay + ca đêm hôm qua còn trong giờ (nới 1 tiếng) + mọi phiếu còn mở; ca có hoạt động mới nhất đứng đầu
+  const caCua = useCallback((id: string | null) => dsCa.find((s) => s.id === id), [dsCa])
   const cas = useMemo<Ca[]>(() => {
     const seen = new Map<string, MixIssue>()
-    for (const i of [...today, ...open]) seen.set(i.id, i)
+    const demQua = homQua.filter((i) => caDangChay(caCua(i.shift_id), i.shift_date, new Date(), 0, 60))
+    for (const i of [...today, ...demQua, ...open]) seen.set(i.id, i)
     const m = new Map<string, Ca>()
     for (const i of seen.values()) {
       const key = `${i.shift_date}|${i.shift_id ?? ''}`
@@ -86,7 +91,7 @@ export default function KhoMix() {
     }
     for (const c of m.values()) c.items.sort((a, b) => a.out_at.localeCompare(b.out_at))
     return [...m.values()].sort((a, b) => b.lastAt.localeCompare(a.lastAt))
-  }, [today, open])
+  }, [today, homQua, open, caCua])
   const cur = cas[0] ?? null
   const otherIssued = open.filter((i) => i.status === 'issued' && (!cur || !cur.items.some((x) => x.id === i.id)))
   const choKy = useMemo(() => open.filter((i) => i.status !== 'issued'), [open])
@@ -130,9 +135,10 @@ export default function KhoMix() {
     lay: items.reduce((s, i) => s + i.kg_out, 0), banh: items.reduce((s, i) => s + (i.so_banh ?? 0), 0), tieuHao: items.reduce((s, i) => s + (i.kg_used ?? 0), 0),
     dayChuyen: items.filter((i) => i.status === 'issued').reduce((s, i) => s + i.kg_out, 0), issued: items.filter((i) => i.status === 'issued').length,
   })
-  const nhanCa = cur ? (fmtD(cur.shift_date) === fmtD(now.toISOString()) ? 'Ca này' : `Ca ${fmtD(cur.shift_date)}`) : 'Ca này'
+  // ca đêm qua 0 giờ mang ngày hôm qua nhưng vẫn là "Ca này" chừng nào còn trong giờ ca
+  const nhanCa = !cur || cur.shift_date === todayLocal() || caDangChay(caCua(cur.shift_id), cur.shift_date) ? 'Ca này' : `Ca ${fmtD(cur.shift_date)}`
   const dongLan = (i: MixIssue, n: number) => {
-    const chip = CHIP[i.status]
+    const chip = MIX_CHIP_NGAN[i.status]
     return (
                           <div key={i.id} className="kmx-li" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
                             <Link to={`/m/kho/chen/phieu/${i.id}`} className="kmx-col" style={{ textDecoration: 'none', color: 'inherit', gap: 3, minWidth: 0 }}>
@@ -217,6 +223,14 @@ export default function KhoMix() {
                 </div>
               </div>
             )}
+                {/* lịch sử mọi lần chèn vào mã của lệnh này (mọi ca, mọi ngày) */}
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {g.raw_lot_ids.map((id) => (
+                    <Link key={id} to={`/m/kho/chen/phieu?view=ma&ma=${id}`} className="kmx-pill" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, textDecoration: 'none' }}>
+                      {I.clock}Lịch sử chèn{g.raw_lot_ids.length > 1 ? ` ${maMo.find((x) => x.raw_lot_id === id)?.ma ?? ''}` : ' của mã'}
+                    </Link>
+                  ))}
+                </div>
                 <div className="kmx-row">
                   <span className="kmx-lbl">{nhanCa} · đã chèn {items.length} lần</span>
                   <span className={`kmx-chip ${tg.issued ? 'amb' : items.length ? 'ok' : 'mut'}`}>{tg.issued ? `${tg.issued} lần đang ở dây chuyền` : items.length ? 'đã trả hết' : 'chưa chèn lần nào'}</span>

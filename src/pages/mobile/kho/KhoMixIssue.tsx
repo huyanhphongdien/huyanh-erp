@@ -13,7 +13,7 @@ import { rawLotService, type RawLotBalance } from '../../../services/wms/rawLotS
 import { RAW_SETTINGS_DEFAULT, type RawSettings } from '../../../services/wms/raw.types'
 import { useMixRole } from '../../../hooks/useMixRole'
 import { fmtD, fmtDt, fmtKg } from './khoCommon'
-import { detectShift, hhmm, I, KmxPhotoTiles, Lightbox, type ShiftPick } from './khoMixUtil'
+import { chonTay, detectShift, hhmm, I, KmxPhotoTiles, Lightbox, nhanNguonCa, type ShiftPick } from './khoMixUtil'
 import { useAuthStore } from '../../../stores/authStore'
 import type { OpsShiftOption } from '../../../services/opsService'
 import './khoMix.css'
@@ -86,7 +86,7 @@ export default function KhoMixIssue() {
   useEffect(() => {
     if (!i || i.shift_id || i.status !== 'issued') return
     let alive = true
-    detectShift(user?.employee_id || null).then((d) => { if (alive) { setShifts(d.shifts); setShift((cur) => cur ?? d.pick) } }).catch(() => { /* bỏ qua */ })
+    detectShift(user?.employee_id || null, i.facility_id).then((d) => { if (alive) { setShifts(d.shifts); setShift((cur) => cur ?? d.pick) } }).catch(() => { /* bỏ qua */ })
     return () => { alive = false }
   }, [i?.id, i?.shift_id, i?.status]) // eslint-disable-line react-hooks/exhaustive-deps
   // phiếu cũ đã có bì (khai lần trả trước / bì chốt) → điền sẵn số đó thay cho mặc định 27,5
@@ -281,10 +281,10 @@ export default function KhoMixIssue() {
           {!i.shift_id && (
             <section className="kmx-card" aria-label="Ca và tổ" style={{ gap: 10, borderColor: shift ? '#E5E7EB' : '#FECACA' }}>
               <div className="kmx-row">
-                <span className="kmx-col"><span className="kmx-lbl">Ca nhận bàn giao · bắt buộc</span><span className="kmx-strong" style={{ fontSize: 15 }}>{shift ? `${shift.name}${shift.start_time ? ` · ${hhmm(shift.start_time)}–${hhmm(shift.end_time)}` : ''}` : 'Chưa chọn ca'}</span><span className="kmx-sm" style={{ color: shift ? '#15803D' : '#B45309' }}>{shift?.nguon === 'cham_cong' ? 'tự nhận theo chấm công của bạn' : shift?.nguon === 'gio' ? 'tự nhận theo giờ hiện tại' : shift ? 'bạn chọn' : 'phiếu bàn giao từ ca trước, cần ghi rõ ca này'}</span></span>
+                <span className="kmx-col"><span className="kmx-lbl">Ca nhận bàn giao · bắt buộc</span><span className="kmx-strong" style={{ fontSize: 15 }}>{shift ? `${shift.name}${shift.start_time ? ` · ${hhmm(shift.start_time)}–${hhmm(shift.end_time)}` : ''}` : 'Chưa chọn ca'}</span><span className="kmx-sm" style={{ color: shift ? '#15803D' : '#B45309' }}>{nhanNguonCa(shift) ?? 'phiếu bàn giao từ ca trước, cần ghi rõ ca này'}</span></span>
                 <button type="button" className="kmx-pill sm" onClick={() => setPickShift((v) => !v)}>{pickShift ? 'Đóng' : 'Đổi ca'}</button>
               </div>
-              {pickShift && <div className="kmx-seg">{shifts.map((s) => <button key={s.id} type="button" className={shift?.id === s.id ? 'on' : ''} onClick={() => { setShift({ id: s.id, name: s.name, code: s.code, start_time: s.start_time, end_time: s.end_time, nguon: 'tay' }); setPickShift(false) }}>{s.name}</button>)}</div>}
+              {pickShift && <div className="kmx-seg">{shifts.map((s) => <button key={s.id} type="button" className={shift?.id === s.id ? 'on' : ''} onClick={() => { setShift(chonTay(s)); setPickShift(false) }}>{s.name}</button>)}</div>}
               <div className="kmx-col" style={{ gap: 6 }}><span className="kmx-lbl">Tổ trưởng · ca của ai</span><div className="kmx-seg">{teams.map((t) => <button key={t} type="button" className={team === t ? 'on' : ''} onClick={() => { setTeam(t); try { localStorage.setItem('kmx_team', t) } catch { /* bỏ qua */ } }}>Ca {t}</button>)}</div></div>
             </section>
           )}

@@ -82,6 +82,10 @@
 .kmx-seg { display: flex; gap: 8px; flex-wrap: wrap; }
 .kmx-seg button { flex: 1 1 auto; min-width: 88px; height: 44px; padding: 0 12px; border: 1px solid #E5E7EB; border-radius: 12px; background: #fff; color: #1F2937; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .kmx-seg button.on { background: #1B4D3E; color: #fff; border-color: #1B4D3E; font-weight: 700; }
+/* chuyển giữa hai cách xem cùng một màn — khác hẳn hàng nút lọc .kmx-seg nằm ngay dưới */
+.kmx-tabs { display: flex; gap: 4px; padding: 4px; background: #E3EAE6; border-radius: 14px; flex: 0 0 auto; }
+.kmx-tabs button { flex: 1 1 0; height: 44px; border: 0; border-radius: 11px; background: transparent; color: #4B5563; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.kmx-tabs button.on { background: #fff; color: #0D2E25; box-shadow: 0 1px 4px rgba(11,26,19,.18); }
 .kmx-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .kmx-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .kmx-grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
@@ -212,3 +216,7 @@
 .kmx-seg button.on.red { background: #B91C1C; border-color: #B91C1C; }   /* kết quả QC "Loại" */
 .kmx-tint.red { background: #FEE2E2; color: #B91C1C; } .kmx-tint.red .kmx-num { color: #B91C1C; }
 .kmx-num.red { color: #B91C1C; }
+
+/* ---- Lịch sử chèn mở CHỒNG lên màn Lấy (không rời màn nên không mất số cân, ảnh đang nhập) ---- */
+.kmx-sheet { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; }
+.kmx-sheet .kmx-body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }

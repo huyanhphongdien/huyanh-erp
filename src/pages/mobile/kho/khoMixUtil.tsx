@@ -5,7 +5,11 @@
 // ============================================================================
 import { Fragment, useRef, useState, type ReactNode } from 'react'
 import { rawPhotoService, laAnhThuVien, coCameraTaiCho, type RawPhoto, type RawPhotoKind, type RawPhotoRefType } from '../../../services/wms/rawPhotoService'
-import { getActiveShifts, getTodayAttendanceRows, type OpsShiftOption } from '../../../services/opsService'
+import { getActiveShifts, type OpsShiftOption } from '../../../services/opsService'
+import { chamCongDangMo, phieuChenGanDay } from '../../../services/wms/mixCaService'
+import type { MixIssueStatus } from '../../../services/wms/mixService'
+import { addDaysStr, toDateStrVN, todayVN } from '../../../utils/dateVN'
+import { caConHieuLuc, chonCaTuDong, hetHanChonTay, ngayCa, type NguonCa, type TuyChonDoan } from '../../../utils/ngayCa'
 
 export function newUuid(): string {
   const c: any = typeof crypto !== 'undefined' ? crypto : null
@@ -16,35 +20,50 @@ export function newUuid(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
 }
 
-export interface ShiftPick { id: string; name: string; code: string | null; start_time: string | null; end_time: string | null; nguon: 'cham_cong' | 'gio' | 'tay' }
+export interface ShiftPick { id: string; name: string; code: string | null; start_time: string | null; end_time: string | null; crosses_midnight: boolean | null; nguon: NguonCa | 'tay'; hetHan?: number }
 
-const toMin = (t: string | null) => { if (!t) return null; const [h, m] = t.split(':').map(Number); return Number.isFinite(h) ? h * 60 + (m || 0) : null }
+const thanhPick = (s: OpsShiftOption, nguon: ShiftPick['nguon']): ShiftPick => ({ id: s.id, name: s.name, code: s.code, start_time: s.start_time, end_time: s.end_time, crosses_midnight: s.crosses_midnight, nguon })
 
-/** Ca gợi ý: ca đang chấm công của người này; không có thì ca sản xuất khớp giờ hiện tại (ngắn nhất). */
-export async function detectShift(employeeId: string | null): Promise<{ pick: ShiftPick | null; shifts: OpsShiftOption[] }> {
+/** Ca người dùng bấm "Đổi ca" chọn tay. */
+export const chonTay = (s: OpsShiftOption): ShiftPick => ({ ...thanhPick(s, 'tay'), hetHan: hetHanChonTay(s) })
+
+/** Ca gợi ý (thứ tự đoán: xem chonCaTuDong ở utils/ngayCa). Ngày ghi phiếu = ngayCa(ca), KHÔNG phải ngày lịch. */
+export async function detectShift(employeeId: string | null, facilityId: string | null, opts?: TuyChonDoan): Promise<{ pick: ShiftPick | null; shifts: OpsShiftOption[] }> {
   const shifts = (await getActiveShifts().catch(() => [])).filter((s) => !(s.code || '').toUpperCase().startsWith('ADMIN'))
-  if (employeeId) {
-    const rows = await getTodayAttendanceRows(employeeId).catch(() => [])
-    const open = rows.find((r) => r.check_in_time && !r.check_out_time && r.shift_id)
-    if (open?.shift_id) {
-      const s = shifts.find((x) => x.id === open.shift_id)
-      return { pick: { id: open.shift_id, name: s?.name || open.shift?.name || 'Ca đang làm', code: s?.code ?? null, start_time: s?.start_time ?? null, end_time: s?.end_time ?? null, nguon: 'cham_cong' }, shifts }
-    }
-  }
-  const now = new Date(); const cur = now.getHours() * 60 + now.getMinutes()
-  const hits = shifts.filter((s) => {
-    const a = toMin(s.start_time), b = toMin(s.end_time)
-    if (a === null || b === null) return false
-    return s.crosses_midnight || b < a ? cur >= a || cur < b : cur >= a && cur < b
-  }).sort((x, y) => {
-    const d = (s: OpsShiftOption) => { const a = toMin(s.start_time)!, b = toMin(s.end_time)!; return b >= a ? b - a : b + 1440 - a }
-    return d(x) - d(y)
-  })
-  const s = hits[0]
-  return { pick: s ? { id: s.id, name: s.name, code: s.code, start_time: s.start_time, end_time: s.end_time, nguon: 'gio' } : null, shifts }
+  const luc = new Date()
+  const [chamCong, phieu] = await Promise.all([
+    employeeId ? chamCongDangMo(employeeId, addDaysStr(toDateStrVN(luc), -1)).catch(() => []) : Promise.resolve([]),
+    facilityId ? phieuChenGanDay(facilityId, new Date(luc.getTime() - 7 * 86400000).toISOString()).catch(() => []) : Promise.resolve([]),
+  ])
+  const r = chonCaTuDong(shifts, { chamCong, phieu, toi: employeeId }, luc, opts)
+  return { pick: r ? thanhPick(r.ca, r.nguon) : null, shifts }
+}
+
+/** Nhận ca tự đoán về muộn (đang tải trong nền) mà KHÔNG đè ca người dùng vừa chọn tay còn hạn. */
+export const giuCaTay = (cur: ShiftPick | null, moi: ShiftPick | null): ShiftPick | null => (cur?.nguon === 'tay' && caConHieuLuc(cur) ? cur : moi)
+
+/** Trước khi ghi: ca trên màn đã hết giờ (máy mở sẵn qua đổi ca) thì nhận lại; trả ca mới nếu khác để người dùng xem rồi bấm ghi lại. `opts` phải giống lúc đoán ca. */
+export async function caMoiNeuHetGio(cur: ShiftPick, employeeId: string | null, facilityId: string | null, opts?: TuyChonDoan): Promise<ShiftPick | null> {
+  if (caConHieuLuc(cur)) return null
+  const d = await detectShift(employeeId, facilityId, opts)
+  return d.pick && d.pick.id !== cur.id ? d.pick : null
+}
+
+/** Dòng "vì sao là ca này" dưới tên ca; kèm ngày ca khi khác ngày lịch (ca đêm sau 0 giờ). null = chưa chọn ca. */
+export function nhanNguonCa(p: ShiftPick | null): string | null {
+  if (!p) return null
+  const nguon = p.nguon === 'cham_cong' ? 'tự nhận theo chấm công của bạn' : p.nguon === 'phieu' ? 'tự nhận theo phiếu chèn trước của bạn' : p.nguon === 'gio' ? 'tự nhận theo giờ hiện tại' : 'bạn chọn'
+  const ngay = ngayCa(p)
+  return ngay === todayVN() ? nguon : `${nguon} · tính cho ngày ca ${ngay.slice(8, 10)}/${ngay.slice(5, 7)}`
 }
 
 export const hhmm = (t: string | null) => (t ? t.slice(0, 5) : '')
+
+/** Nhãn ngắn trạng thái phiếu chèn cho thẻ / dòng trên điện thoại (nhãn đầy đủ: MIX_ISSUE_STATUS_LABELS) */
+export const MIX_CHIP_NGAN: Record<MixIssueStatus, { cls: string; text: string }> = {
+  issued: { cls: 'ok', text: 'Ở dây chuyền' }, returned: { cls: 'amb', text: 'Đã trả · chờ QS ký' }, submitted: { cls: 'gold', text: 'QS đã ký' },
+  qc_confirmed: { cls: 'blue', text: 'QC đã duyệt' }, received: { cls: 'ok', text: 'Đã nhận' }, cancelled: { cls: 'red', text: 'Đã hủy' },
+}
 
 export const I = {
   back: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>,

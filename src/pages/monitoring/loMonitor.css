@@ -186,3 +186,12 @@
   .lom-valve.open svg .flow, .lom-valve.open .lom-vbar .fill, .lom-wind i, .lom-chip.run::before, .lom-flash { animation: none !important; }
   .lom-ember, .lom-wind { display: none; }
 }
+
+/* danh sách chọn thông số của biểu đồ — mở ra ngoài khung .lom (gắn vào body) nên phải tô riêng */
+.lom-pop { background: #1d2e28 !important; border: 1px solid #2f4a40; box-shadow: 0 10px 28px rgba(0, 0, 0, .55) !important; }
+.lom-pop .ant-select-item { color: #e5eee9 !important; }
+.lom-pop .ant-select-item-option-active:not(.ant-select-item-option-disabled) { background: #26403a !important; }
+.lom-pop .ant-select-item-option-selected:not(.ant-select-item-option-disabled) { background: rgba(67, 181, 138, .22) !important; color: #fff !important; font-weight: 600; }
+.lom-pop .ant-select-item-option-state { color: #43b58a !important; }
+.lom-pop .ant-select-item-empty, .lom-pop .ant-empty-description { color: #8ea299 !important; }
+.lom-pop ::-webkit-scrollbar-thumb { background: #3a5a4f; border-radius: 4px; }

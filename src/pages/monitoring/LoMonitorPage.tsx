@@ -353,7 +353,7 @@ function BieuDo({ live }: { live: LoLive }) {
   return (
     <Panel cls="c8" tieuDe="Lịch sử" live={false}
       phai={<Segmented size="small" value={range} onChange={(x) => setRange(x as RangeKey)} options={RANGES.map(({ value, label }) => ({ value, label }))} />}>
-      <Select mode="multiple" className="w-full mb-2" placeholder="Chọn thông số để vẽ" value={keys} options={options} maxTagCount="responsive"
+      <Select mode="multiple" className="w-full mb-2" classNames={{ popup: { root: 'lom-pop' } }} placeholder="Chọn thông số để vẽ" value={keys} options={options} maxTagCount="responsive"
         onChange={(k: string[]) => { setKeys(k); localStorage.setItem(LUU_KEYS, JSON.stringify(k)) }} />
       {keys.length === 0 ? (
         <div className="lom-note" style={{ padding: '40px 0', textAlign: 'center' }}>Chọn ít nhất một thông số để vẽ.</div>

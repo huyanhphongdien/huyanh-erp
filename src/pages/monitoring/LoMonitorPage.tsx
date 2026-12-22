@@ -127,7 +127,6 @@ function Bang({ live }: { live: LoLive }) {
   const v = live.vals
   const tags = live.meta?.tags ?? []
   const quat = live.meta?.quat ?? []
-  const tag = (k: string) => tags.find((t) => t.key === k)
   const n = (k: string) => (typeof v[k] === 'number' ? (v[k] as number) : null)
 
   const heThongChay = v.systemRun === true
@@ -160,7 +159,7 @@ function Bang({ live }: { live: LoLive }) {
                   <div className="h-full bg-primary" style={{ width: `${Math.max(0, Math.min(100, pct ?? 0))}%` }} />
                 </div>
                 <div className="text-xs text-gray-500 mt-1 tabular-nums">
-                  độ mở {so(pct, 1)} %{tag(`f${i}pct`)?.chuaRo && <ChuaRo />}
+                  độ mở {so(pct ?? 0, 1)} %
                 </div>
               </div>
             )

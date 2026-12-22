@@ -132,11 +132,20 @@ function Dau({ live, ageSec, stale, now }: { live: LoLive; ageSec: number | null
 // ── Hình minh hoạ ──
 function NgonLua({ on }: { on: boolean }) {
   return (
-    <svg className={`lom-flame${on ? ' on' : ''}`} viewBox="0 0 48 60" aria-hidden="true">
-      <path fill="currentColor" d="M24 2c2 10 14 16 14 32a14 14 0 0 1-28 0c0-8 5-13 7-19 2 5 1 9 4 11 1-9 2-16 3-24z" />
-      <path fill="#0c1411" opacity=".35" d="M24 30c1 5 7 7 7 14a7 7 0 0 1-14 0c0-4 3-6 4-9 1 2 1 4 2 5 0-4 1-7 1-10z" />
-    </svg>
+    <span className="lom-flamebox" aria-hidden="true">
+      <svg className={`lom-flame${on ? ' on' : ''}`} viewBox="0 0 48 60">
+        <path fill="currentColor" d="M24 2c2 10 14 16 14 32a14 14 0 0 1-28 0c0-8 5-13 7-19 2 5 1 9 4 11 1-9 2-16 3-24z" />
+        <path className="core" fill={on ? '#ffd27a' : '#0c1411'} opacity={on ? 0.85 : 0.35}
+          d="M24 30c1 5 7 7 7 14a7 7 0 0 1-14 0c0-4 3-6 4-9 1 2 1 4 2 5 0-4 1-7 1-10z" />
+      </svg>
+      {on && <><i className="lom-ember" /><i className="lom-ember" /><i className="lom-ember" /></>}
+    </span>
   )
+}
+
+/** Số nhấp sáng mỗi khi giá trị đổi (key theo chữ → React gắn lại span → chạy lại hiệu ứng CSS) */
+function Nhay({ text }: { text: string }) {
+  return <span key={text} className="lom-flash">{text}</span>
 }
 
 /** Van bướm: đĩa nằm dọc = đóng, nằm ngang = mở hết; xoay theo độ mở thực */
@@ -145,6 +154,8 @@ function VanBuom({ pct }: { pct: number }) {
   return (
     <svg viewBox="0 0 54 54" aria-hidden="true">
       <rect x="0" y="20" width="54" height="14" rx="2" fill="currentColor" opacity=".18" />
+      <line className="flow" x1="0" y1="24" x2="54" y2="24" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <line className="flow" x1="0" y1="30" x2="54" y2="30" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
       <circle cx="27" cy="27" r="16" fill="none" stroke="currentColor" strokeWidth="2.5" />
       <g className="disc" style={{ transform: `rotate(${goc}deg)` }}>
         <ellipse cx="27" cy="27" rx="13" ry="3.2" fill="currentColor" />
@@ -195,9 +206,9 @@ function Bang({ live, stale }: { live: LoLive; stale: boolean }) {
     <div className={`lom-main${stale ? ' stale' : ''}`}>
       {/* Lò đốt — số quan trọng nhất */}
       <Panel cls="c4" tieuDe="Lò đốt">
-        <div className="lom-hero">
+        <div className={`lom-hero${(burnerT ?? 0) > 0 ? ' on' : ''}`}>
           <NgonLua on={(burnerT ?? 0) > 0} />
-          <span><span className="v">{so(burnerT, 0)}</span><span className="u">°C</span></span>
+          <span><span className="v"><Nhay text={so(burnerT, 0)} /></span><span className="u">°C</span></span>
         </div>
         {/* 40025 / 40029 / 40009 là thanh ghi CÀI ĐẶT: lò dừng vẫn hiện 50 Hz → ghi rõ "cài" */}
         <div className="lom-kv">
@@ -220,7 +231,7 @@ function Bang({ live, stale }: { live: LoLive; stale: boolean }) {
               <div key={i} className={`lom-valve${kep(pct) > 0 ? ' open' : ''}`}>
                 <span className="name">Van F{i}</span>
                 <VanBuom pct={kep(pct)} />
-                <span className="t">{so(n(`f${i}rt`), 0)} <small>°C</small></span>
+                <span className="t"><Nhay text={so(n(`f${i}rt`), 0)} /> <small>°C</small></span>
                 <div className="lom-vbar">
                   <div className="fill" style={{ width: `${kep(pct)}%` }} />
                   <div className="cmd" style={{ left: `calc(${kep(lenh)}% - 1px)` }} />
@@ -238,12 +249,17 @@ function Bang({ live, stale }: { live: LoLive; stale: boolean }) {
           {quat.map((q) => {
             const hz = n(`fan${q.id}`)
             const chay = hz !== null && hz > 0
-            const style = chay ? ({ '--spd': `${Math.max(0.25, 2.4 - (hz as number) / 25).toFixed(2)}s` } as CSSProperties) : undefined
+            // tốc độ quay + gió theo tần số thực: 50 Hz ≈ 0,4 s/vòng
+            const style = chay ? ({
+              '--spd': `${Math.max(0.25, 2.4 - (hz as number) / 25).toFixed(2)}s`,
+              '--wspd': `${Math.max(0.5, 2 - (hz as number) / 35).toFixed(2)}s`,
+            } as CSSProperties) : undefined
             return (
               <div key={q.id} className={`lom-fan${chay ? ' run' : ''}`} style={style}>
                 <CanhQuat />
+                <span className="lom-wind" aria-hidden="true"><i /><i /><i /></span>
                 <span className="nm">Quạt {q.nhan}{!q.chac && <ChuaRo text="Nhãn quạt này chưa thử tại chỗ" />}</span>
-                <span className="hz">{so(hz, 2)} <small>Hz</small></span>
+                <span className="hz"><Nhay text={so(hz, 2)} /> <small>Hz</small></span>
                 <span className="meta"><span>cài {so(n(`sfan${q.id}`), 2)} Hz</span>
                   <span className={`lom-chip${chay ? ' run' : ''}`}>{hz === null ? '—' : chay ? 'Chạy' : 'Dừng'}</span></span>
               </div>
@@ -292,7 +308,7 @@ function Dong({ t, val }: { t: LoTag; val: number | boolean | null | undefined }
   return (
     <>
       <span className="k">{ten.charAt(0).toUpperCase() + ten.slice(1)}{t.chuaRo && <ChuaRo />}</span>
-      <span className="v">{so(val, 1)}{t.dv && <small>{t.dv}</small>}</span>
+      <span className="v"><Nhay text={so(val, 1)} />{t.dv && <small>{t.dv}</small>}</span>
     </>
   )
 }

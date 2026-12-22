@@ -43,11 +43,6 @@ export default function LoPhanQuyen() {
 
   return (
     <div className="flex flex-col gap-4 max-w-[900px]">
-      <div className="text-sm text-gray-600">
-        Chỉ tài khoản quản trị (minhld) cấp hoặc thu được quyền. Người được cấp xem số trực tiếp và lịch sử,
-        <b> không ai điều khiển được lò từ ERP</b>. Thu quyền có hiệu lực ngay ở lần tải số kế tiếp (≤ 2 giây).
-      </div>
-
       <section className="rounded-xl border border-gray-200 bg-white p-3">
         <h2 className="text-sm font-bold text-gray-700 mt-0 mb-2">Cấp quyền cho người mới</h2>
         <div className="flex flex-wrap gap-2">

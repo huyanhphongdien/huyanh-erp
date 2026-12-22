@@ -79,7 +79,6 @@
 .lom-valve svg .disc { transition: transform .8s ease; transform-origin: 27px 27px; }
 .lom-vbar { grid-column: 1 / -1; position: relative; height: 12px; margin: 10px 0 6px; border-radius: 6px; background: #0e1714; border: 1px solid var(--line); }
 .lom-vbar .fill { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: linear-gradient(90deg, #2b8a66, var(--accent)); transition: width .8s ease; }
-.lom-vbar .cmd { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); transition: left .4s; }
 .lom-valve .sub { grid-column: 1 / -1; display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; }
 .lom-valve .sub b { color: var(--ink); font-weight: 600; }
 

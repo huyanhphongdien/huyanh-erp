@@ -48,6 +48,14 @@ function so(v: number | boolean | null | undefined, d = 1): string {
 }
 const kep = (x: number | null) => Math.max(0, Math.min(100, x ?? 0))
 
+/** Tên + đơn vị hiển thị của một thẻ. Tên do máy đọc PLC gửi lên (meta.tags); ERP sửa lại những thẻ mà máy đọc đặt tên sai:
+ *  f1wt..f4wt là NHIỆT ĐỘ CÀI vùng °C (chương trình PLC ghi chú "SET NHIỆT ĐỘ F1–F4"), không phải "lệnh mở %". */
+function nhanTag(t: LoTag): { ten: string; dv: string } {
+  const m = /^f([1-4])wt$/.exec(t.key)
+  if (m) return { ten: `Van F${m[1]} · nhiệt độ cài`, dv: '°C' }
+  return { ten: t.ten, dv: t.dv }
+}
+
 export default function LoMonitorPage() {
   const me = useLoMe()
   const viewer = !!me.data?.viewer
@@ -221,12 +229,14 @@ function Bang({ live, stale }: { live: LoLive; stale: boolean }) {
 
       <BieuDo live={live} />
 
-      {/* 4 van */}
-      <Panel cls="c12" tieuDe="Van F1 – F4" phai="thanh = độ mở thực · vạch trắng = lệnh mở">
+      {/* 4 van. Ô fNwt là NHIỆT ĐỘ CÀI từng vùng (°C), KHÔNG phải lệnh mở %: chương trình PLC chuyển nó cho bộ điều khiển
+          nhiệt của vùng, bộ này tự đóng/mở van để giữ nhiệt; PLC tự đưa về 0 khi hệ thống DỪNG.
+          Độ mở % đọc về từ cảm biến vị trí van. */}
+      <Panel cls="c12" tieuDe="Van F1 – F4" phai="số lớn = nhiệt thực · thanh = độ mở thực của van">
         <div className="lom-valves">
           {[1, 2, 3, 4].map((i) => {
             const pct = n(`f${i}pct`)
-            const lenh = n(`f${i}wt`)
+            const nhietCai = n(`f${i}wt`)
             return (
               <div key={i} className={`lom-valve${kep(pct) > 0 ? ' open' : ''}`}>
                 <span className="name">Van F{i}</span>
@@ -234,9 +244,13 @@ function Bang({ live, stale }: { live: LoLive; stale: boolean }) {
                 <span className="t"><Nhay text={so(n(`f${i}rt`), 0)} /> <small>°C</small></span>
                 <div className="lom-vbar">
                   <div className="fill" style={{ width: `${kep(pct)}%` }} />
-                  <div className="cmd" style={{ left: `calc(${kep(lenh)}% - 1px)` }} />
                 </div>
-                <div className="sub"><span>Lệnh <b>{so(lenh, 0)} %</b></span><span>Thực mở <b>{so(pct ?? 0, 1)} %</b></span></div>
+                <div className="sub">
+                  <Tooltip title="Nhiệt độ cài cho vùng này. Bộ điều khiển nhiệt tự đóng/mở van để giữ nhiệt độ đó; khi hệ thống DỪNG, PLC tự đưa về 0.">
+                    <span>Nhiệt cài <b>{so(nhietCai, 0)} °C</b></span>
+                  </Tooltip>
+                  <span>Mở <b>{so(pct ?? 0, 1)} %</b></span>
+                </div>
               </div>
             )
           })}
@@ -321,7 +335,10 @@ function BieuDo({ live }: { live: LoLive }) {
     return DEFAULT_KEYS
   })
   const options = useMemo(
-    () => (live.meta?.tags ?? []).filter((t) => !t.bool && t.vai !== 'onoff').map((t) => ({ value: t.key, label: `${t.ten}${t.dv ? ` (${t.dv})` : ''}` })),
+    () => (live.meta?.tags ?? []).filter((t) => !t.bool && t.vai !== 'onoff').map((t) => {
+      const { ten, dv } = nhanTag(t)
+      return { value: t.key, label: `${ten}${dv ? ` (${dv})` : ''}` }
+    }),
     [live.meta],
   )
   const phone = useIsPhone()

@@ -3,20 +3,28 @@
 // Người xem: minhld + danh sách minhld cấp (tab "Phân quyền", chỉ minhld thấy) — luật ở DB.
 // Số do máy đọc PLC trong mạng nội bộ nhà máy (apps/lo-monitor) đẩy lên mỗi 2 giây.
 // CHỈ XEM — ERP không gửi được lệnh nào xuống lò. Bảng + luật: docs/migrations/lo_monitor_p1.sql, p2_phan_quyen.sql
+// Giao diện tối kiểu phòng điều khiển (loMonitor.css) — cùng tông với màn tại nhà máy.
 // ============================================================================
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Segmented, Select, Tabs, Tag, Tooltip } from 'antd'
+import { ConfigProvider, Segmented, Select, Tabs, Tooltip, theme as antdTheme } from 'antd'
 import LoPhanQuyen from './LoPhanQuyen'
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RTooltip, Legend, ResponsiveContainer } from 'recharts'
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RTooltip, ResponsiveContainer } from 'recharts'
+import { useIsPhone } from '../../hooks/useIsPhone'
 import PageState from '../../components/common/PageState'
 import { useLoMe } from '../../hooks/useLoMe'
-import { loMonitorService, LO_STALE_SEC, LO_NHOM_LABELS, type LoLive, type LoTag } from '../../services/loMonitorService'
+import { loMonitorService, LO_STALE_SEC, type LoLive, type LoTag } from '../../services/loMonitorService'
 import { fmtNum } from '../../utils/format'
 import { palette } from '../../theme/palette'
+import './loMonitor.css'
 
-const SERIES_COLORS = [palette.danger, palette.brand, palette.info, palette.accent, palette.success, palette.brandHover, palette.warning, palette.brandActive]
+// màu đường biểu đồ trên nền tối: cam lò trước, rồi các màu sáng dễ phân biệt
+const SERIES_COLORS = ['#ff8a3d', '#43b58a', '#5ab0ff', '#f2b84b', '#c792ea', '#3ddc84', '#ff6b8b', '#9fb3aa']
+const DARK_THEME = {
+  algorithm: antdTheme.darkAlgorithm,
+  token: { colorPrimary: '#43b58a', colorBgContainer: '#182621', colorBgElevated: '#182621', colorBorder: '#24362f' },
+}
 
 const RANGES = [
   { value: '2h', label: '2 giờ', sec: 2 * 3600 },
@@ -32,12 +40,13 @@ const LUU_KEYS = 'lo_monitor_chart_keys'
 const gio = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'
 
-/** Số hiển thị: null → '—'; số lẻ tối đa 1–2 chữ theo độ lớn */
+/** Số hiển thị: null → '—' */
 function so(v: number | boolean | null | undefined, d = 1): string {
   if (v === null || v === undefined) return '—'
   if (typeof v === 'boolean') return v ? 'Có' : 'Không'
   return fmtNum(v, d)
 }
+const kep = (x: number | null) => Math.max(0, Math.min(100, x ?? 0))
 
 export default function LoMonitorPage() {
   const me = useLoMe()
@@ -63,15 +72,7 @@ export default function LoMonitorPage() {
   const stale = ageSec === null || ageSec > LO_STALE_SEC
 
   return (
-    <div className="p-4 max-w-[1400px]">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-        <div>
-          <h1 className="text-xl font-extrabold m-0">{d?.ten || 'Giám sát lò đốt · Apron'}</h1>
-          <div className="text-xs text-gray-500 mt-0.5">Chỉ xem — không điều khiển được lò từ ERP. Số cập nhật mỗi 2 giây.</div>
-        </div>
-        {viewer && d && <TrangThai live={d} ageSec={ageSec} stale={stale} />}
-      </div>
-
+    <div className="p-2 sm:p-4 max-w-[1500px]">
       <PageState loading={me.isLoading || (viewer && live.isLoading)} error={me.error ?? live.error}
         onRetry={() => { me.refetch(); live.refetch() }}
         empty={!viewer || (!d && !admin)}
@@ -83,168 +84,217 @@ export default function LoMonitorPage() {
         {tab === 'phan-quyen' ? <LoPhanQuyen /> : !d ? (
           <div className="p-8 text-center text-gray-500">Chưa nhận được số nào từ máy đọc tại nhà máy.</div>
         ) : (
-          <>
-            {stale && (
-              <Alert type="error" showIcon className="mb-3"
-                message={`Mất tín hiệu — số cuối nhận lúc ${new Date(d.received_at).toLocaleString('vi-VN')}`}
-                description="Máy đọc tại nhà máy đang tắt, mất mạng nội bộ hoặc mất Internet. Các số bên dưới là số CŨ, không phải tình trạng lò hiện tại." />
-            )}
-            {!stale && d.devices.plc && !d.devices.plc.ok && (
-              <Alert type="warning" showIcon className="mb-3"
-                message="Máy đọc vẫn chạy nhưng không đọc được PLC lò"
-                description={`Lỗi: ${d.devices.plc.error ?? 'không rõ'} — kiểm dây mạng / nguồn tủ điện lò.`} />
-            )}
-            <div className={stale ? 'opacity-50' : ''}>
-              <Bang live={d} />
+          <ConfigProvider theme={DARK_THEME}>
+            <div className="lom" style={{ '--brand': palette.brand } as CSSProperties}>
+              <Dau live={d} ageSec={ageSec} stale={stale} now={now} />
+              {stale && (
+                <div className="lom-banner" role="alert">
+                  <b>Mất tín hiệu</b> — số cuối nhận lúc {new Date(d.received_at).toLocaleString('vi-VN')}. Máy đọc tại nhà máy đang tắt,
+                  mất mạng nội bộ hoặc mất Internet. Các số bên dưới là số CŨ, không phải tình trạng lò hiện tại.
+                </div>
+              )}
+              {!stale && d.devices.plc && !d.devices.plc.ok && (
+                <div className="lom-banner warn" role="alert">
+                  <b>Máy đọc vẫn chạy nhưng không đọc được PLC lò</b> — lỗi: {d.devices.plc.error ?? 'không rõ'}. Kiểm dây mạng / nguồn tủ điện lò.
+                </div>
+              )}
+              <Bang live={d} stale={stale} />
             </div>
-            <BieuDo live={d} />
-          </>
+          </ConfigProvider>
         )}
       </PageState>
     </div>
   )
 }
 
-// ── Trạng thái kết nối ──
-function TrangThai({ live, ageSec, stale }: { live: LoLive; ageSec: number | null; stale: boolean }) {
+// ── Thanh đầu: tên + trạng thái + giờ ──
+function Dau({ live, ageSec, stale, now }: { live: LoLive; ageSec: number | null; stale: boolean; now: number }) {
+  const sys = live.vals.systemRun
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm">
-      {stale
-        ? <Tag color="red" className="m-0">● Mất tín hiệu</Tag>
-        : <Tag color="green" className="m-0">● Trực tiếp</Tag>}
-      <span className="text-gray-500 tabular-nums">Cập nhật {gio(live.received_at)}{ageSec !== null && ` · ${ageSec} giây trước`}</span>
+    <header className="lom-head">
+      <h1>{live.ten || 'Giám sát lò đốt · Apron'}</h1>
+      <span className="lom-pill"><span className={`lom-dot ${stale ? 'bad' : 'ok'}`} />{stale ? 'Mất tín hiệu' : 'Trực tiếp'}</span>
       {Object.entries(live.devices).map(([id, dv]) => (
         <Tooltip key={id} title={dv.ok ? `Đọc được lúc ${gio(dv.lastOk)}` : (dv.error ?? 'Không đọc được')}>
-          <Tag color={dv.ok ? 'green' : 'default'} className="m-0">{dv.ten}: {dv.ok ? 'đọc được' : 'chưa đọc được'}</Tag>
+          <span className="lom-pill"><span className={`lom-dot ${dv.ok ? 'ok' : 'bad'}`} />{dv.ten} · {dv.ok ? 'đang đọc' : 'chưa đọc được'}</span>
         </Tooltip>
       ))}
-    </div>
+      <Tooltip title="Ý nghĩa cờ này chưa xác minh tại chỗ (có lúc báo chạy khi mọi quạt đều dừng)">
+        <span className="lom-pill"><span className={`lom-dot ${sys === true ? 'ok' : ''}`} />Hệ thống · {sys === null || sys === undefined ? '—' : sys ? 'đang chạy' : 'dừng'}</span>
+      </Tooltip>
+      <span className="lom-sp" />
+      <span className="lom-age">{ageSec === null ? '' : ageSec <= 3 ? 'cập nhật liên tục' : `cập nhật ${ageSec} giây trước`}</span>
+      <span className="lom-clock">{new Date(now).toLocaleString('vi-VN', { hour12: false })}</span>
+    </header>
+  )
+}
+
+// ── Hình minh hoạ ──
+function NgonLua({ on }: { on: boolean }) {
+  return (
+    <svg className={`lom-flame${on ? ' on' : ''}`} viewBox="0 0 48 60" aria-hidden="true">
+      <path fill="currentColor" d="M24 2c2 10 14 16 14 32a14 14 0 0 1-28 0c0-8 5-13 7-19 2 5 1 9 4 11 1-9 2-16 3-24z" />
+      <path fill="#0c1411" opacity=".35" d="M24 30c1 5 7 7 7 14a7 7 0 0 1-14 0c0-4 3-6 4-9 1 2 1 4 2 5 0-4 1-7 1-10z" />
+    </svg>
+  )
+}
+
+/** Van bướm: đĩa nằm dọc = đóng, nằm ngang = mở hết; xoay theo độ mở thực */
+function VanBuom({ pct }: { pct: number }) {
+  const goc = 90 - pct * 0.9
+  return (
+    <svg viewBox="0 0 54 54" aria-hidden="true">
+      <rect x="0" y="20" width="54" height="14" rx="2" fill="currentColor" opacity=".18" />
+      <circle cx="27" cy="27" r="16" fill="none" stroke="currentColor" strokeWidth="2.5" />
+      <g className="disc" style={{ transform: `rotate(${goc}deg)` }}>
+        <ellipse cx="27" cy="27" rx="13" ry="3.2" fill="currentColor" />
+      </g>
+      <circle cx="27" cy="27" r="2.2" fill="#0c1411" />
+      <rect x="25.5" y="2" width="3" height="9" fill="currentColor" opacity=".6" />
+    </svg>
+  )
+}
+
+function CanhQuat() {
+  return (
+    <svg viewBox="0 0 40 40" aria-hidden="true">
+      <g fill="currentColor">
+        <circle cx="20" cy="20" r="3.4" />
+        {[0, 90, 180, 270].map((a) => <path key={a} transform={`rotate(${a} 20 20)`} d="M20 16.5c-1-5 1-11 6-12 3 4-1 10-6 12z" />)}
+      </g>
+      <circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" strokeOpacity=".35" strokeWidth="1.5" />
+    </svg>
+  )
+}
+
+function ChuaRo({ text = 'Hệ số / ý nghĩa chưa xác nhận tại chỗ — đừng dựa vào số này' }: { text?: string }) {
+  return <Tooltip title={text}><span className="lom-q">?</span></Tooltip>
+}
+
+function Panel({ cls, tieuDe, phai, children, live = true }: { cls: string; tieuDe: string; phai?: ReactNode; children: ReactNode; live?: boolean }) {
+  return (
+    <section className={`lom-panel ${cls}${live ? ' lom-live' : ''}`} aria-label={tieuDe}>
+      <h2>{tieuDe}{phai && <span className="r">{phai}</span>}</h2>
+      {children}
+    </section>
   )
 }
 
 // ── Bảng số trực tiếp ──
-function Bang({ live }: { live: LoLive }) {
+function Bang({ live, stale }: { live: LoLive; stale: boolean }) {
   const v = live.vals
   const tags = live.meta?.tags ?? []
   const quat = live.meta?.quat ?? []
   const n = (k: string) => (typeof v[k] === 'number' ? (v[k] as number) : null)
+  const burnerT = n('burnerT')
+  const nhomTag = (g: string) => tags.filter((t) => t.nhom === g)
+  const dien3 = nhomTag('dien3pha')
+  const chuaCoDien = dien3.every((t) => v[t.key] === null || v[t.key] === undefined)
 
-  const heThongChay = v.systemRun === true
   return (
-    <div className="flex flex-col gap-3">
+    <div className={`lom-main${stale ? ' stale' : ''}`}>
       {/* Lò đốt — số quan trọng nhất */}
-      <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
-        <O lon nhan="Nhiệt độ lò đốt" gt={so(n('burnerT'), 0)} dv="°C" />
-        {/* 40025 / 40029 / 40009 là thanh ghi CÀI ĐẶT (cùng vùng với tần số cài của quạt): lò dừng vẫn hiện 50 Hz → ghi rõ "cài" */}
-        <O nhan="Quạt lò · tần số cài" gt={so(n('burnerHz1'), 2)} dv="Hz" />
-        <O nhan="Cấp liệu lò · tần số cài" gt={so(n('material1'), 2)} dv="Hz" />
-        <O nhan="Apron · tần số cài" gt={so(n('convHz'), 2)} dv="Hz" phu={`tốc độ thực ${so(n('convRpm'), 0)} RPM`} />
-        <O nhan="Hệ thống" chuaRo gt={v.systemRun === null || v.systemRun === undefined ? '—' : heThongChay ? 'Đang chạy' : 'Dừng'}
-          mau={heThongChay ? 'text-green-700' : 'text-gray-600'} />
-      </div>
+      <Panel cls="c4" tieuDe="Lò đốt">
+        <div className="lom-hero">
+          <NgonLua on={(burnerT ?? 0) > 0} />
+          <span><span className="v">{so(burnerT, 0)}</span><span className="u">°C</span></span>
+        </div>
+        {/* 40025 / 40029 / 40009 là thanh ghi CÀI ĐẶT: lò dừng vẫn hiện 50 Hz → ghi rõ "cài" */}
+        <div className="lom-kv">
+          <span className="k">Quạt lò · tần số cài</span><span className="v">{so(n('burnerHz1'), 2)}<small>Hz</small></span>
+          <span className="k">Cấp liệu lò · tần số cài</span><span className="v">{so(n('material1'), 2)}<small>Hz</small></span>
+          <span className="k">Apron · tần số cài</span><span className="v">{so(n('convHz'), 2)}<small>Hz</small></span>
+          <span className="k">Apron · tốc độ thực</span><span className="v">{so(n('convRpm'), 0)}<small>RPM</small></span>
+        </div>
+      </Panel>
+
+      <BieuDo live={live} />
 
       {/* 4 van */}
-      <Khoi tieuDe="Van nhiệt F1 – F4">
-        <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+      <Panel cls="c12" tieuDe="Van F1 – F4" phai="thanh = độ mở thực · vạch trắng = lệnh mở">
+        <div className="lom-valves">
           {[1, 2, 3, 4].map((i) => {
             const pct = n(`f${i}pct`)
+            const lenh = n(`f${i}wt`)
             return (
-              <div key={i} className="rounded-lg border border-gray-200 p-3 bg-white">
-                <div className="flex items-baseline justify-between">
-                  <span className="font-semibold">Van F{i}</span>
-                  <span className="text-xs text-gray-500">lệnh mở {so(n(`f${i}wt`), 0)} %</span>
+              <div key={i} className={`lom-valve${kep(pct) > 0 ? ' open' : ''}`}>
+                <span className="name">Van F{i}</span>
+                <VanBuom pct={kep(pct)} />
+                <span className="t">{so(n(`f${i}rt`), 0)} <small>°C</small></span>
+                <div className="lom-vbar">
+                  <div className="fill" style={{ width: `${kep(pct)}%` }} />
+                  <div className="cmd" style={{ left: `calc(${kep(lenh)}% - 1px)` }} />
                 </div>
-                <div className="text-2xl font-bold tabular-nums mt-1">{so(n(`f${i}rt`), 0)} <span className="text-sm font-normal text-gray-500">°C</span></div>
-                <div className="mt-2 h-2 rounded bg-gray-100 overflow-hidden">
-                  <div className="h-full bg-primary" style={{ width: `${Math.max(0, Math.min(100, pct ?? 0))}%` }} />
-                </div>
-                <div className="text-xs text-gray-500 mt-1 tabular-nums">
-                  độ mở {so(pct ?? 0, 1)} %
-                </div>
+                <div className="sub"><span>Lệnh <b>{so(lenh, 0)} %</b></span><span>Thực mở <b>{so(pct ?? 0, 1)} %</b></span></div>
               </div>
             )
           })}
         </div>
-      </Khoi>
+      </Panel>
 
-      {/* Quạt */}
-      <Khoi tieuDe="Quạt (biến tần)">
-        <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+      {/* Quạt — chạy/dừng suy từ TẦN SỐ THỰC (ô ON/OFF của PLC không tin được) */}
+      <Panel cls="c7" tieuDe="Quạt" phai="số lớn = tần số thực của biến tần">
+        <div className="lom-fans">
           {quat.map((q) => {
             const hz = n(`fan${q.id}`)
             const chay = hz !== null && hz > 0
+            const style = chay ? ({ '--spd': `${Math.max(0.25, 2.4 - (hz as number) / 25).toFixed(2)}s` } as CSSProperties) : undefined
             return (
-              <div key={q.id} className="rounded-lg border border-gray-200 p-2.5 bg-white">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="font-semibold">{q.nhan}{!q.chac && <ChuaRo text="Nhãn quạt này chưa thử tại chỗ" />}</span>
-                  <Tag color={hz === null ? 'default' : chay ? 'green' : 'default'} className="m-0">{hz === null ? '—' : chay ? 'Chạy' : 'Dừng'}</Tag>
-                </div>
-                <div className="text-lg font-bold tabular-nums mt-1">{so(hz, 2)} <span className="text-xs font-normal text-gray-500">Hz</span></div>
-                <div className="text-xs text-gray-500 tabular-nums">cài {so(n(`sfan${q.id}`), 2)} Hz</div>
+              <div key={q.id} className={`lom-fan${chay ? ' run' : ''}`} style={style}>
+                <CanhQuat />
+                <span className="nm">Quạt {q.nhan}{!q.chac && <ChuaRo text="Nhãn quạt này chưa thử tại chỗ" />}</span>
+                <span className="hz">{so(hz, 2)} <small>Hz</small></span>
+                <span className="meta"><span>cài {so(n(`sfan${q.id}`), 2)} Hz</span>
+                  <span className={`lom-chip${chay ? ' run' : ''}`}>{hz === null ? '—' : chay ? 'Chạy' : 'Dừng'}</span></span>
               </div>
             )
           })}
         </div>
-      </Khoi>
+      </Panel>
 
-      {/* Các khối khác */}
-      <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))' }}>
-        {(['dao', 'mix', 'dien', 'dien3pha'] as const).map((g) => {
-          const ds = tags.filter((t) => t.nhom === g)
+      {/* Dao bay · Mix · Trạm điện */}
+      <Panel cls="c5" tieuDe="Dao bay · Máy Mix · Trạm điện">
+        {(['dao', 'mix', 'dien'] as const).map((g) => {
+          const ds = nhomTag(g)
           if (!ds.length) return null
-          const chuaCo = ds.every((t) => v[t.key] === null || v[t.key] === undefined)
           return (
-            <Khoi key={g} tieuDe={LO_NHOM_LABELS[g] ?? g}>
-              {g === 'dien3pha' && chuaCo ? (
-                <div className="text-sm text-gray-500">Chưa nối được đồng hồ điện (đồng hồ đang tắt nguồn).</div>
-              ) : (
-                <table className="w-full text-sm">
-                  <tbody>
-                    {ds.map((t) => <Dong key={t.key} t={t} val={v[t.key]} />)}
-                  </tbody>
-                </table>
-              )}
-            </Khoi>
+            <div key={g} className="lom-grp">
+              <h3>{g === 'dao' ? 'Dao bay' : g === 'mix' ? 'Máy Mix' : 'Trạm điện'}</h3>
+              <div className="lom-kv">{ds.map((t) => <Dong key={t.key} t={t} val={v[t.key]} />)}</div>
+            </div>
           )
         })}
-      </div>
-    </div>
-  )
-}
+      </Panel>
 
-function O({ nhan, gt, dv, phu, lon, mau, chuaRo }: { nhan: string; gt: string; dv?: string; phu?: string; lon?: boolean; mau?: string; chuaRo?: boolean }) {
-  return (
-    <div className={`rounded-xl border p-3 ${lon ? 'border-primary' : 'border-gray-200 bg-white'}`} style={lon ? { background: palette.brandBg } : undefined}>
-      <div className="text-xs uppercase tracking-wide text-gray-500">{nhan}{chuaRo && <ChuaRo text="Ý nghĩa cờ này chưa xác minh tại chỗ (có lúc báo chạy khi mọi quạt đều dừng)" />}</div>
-      <div className={`${lon ? 'text-4xl' : 'text-2xl'} font-extrabold tabular-nums mt-1 ${mau ?? ''}`}>
-        {gt}{dv && gt !== '—' && <span className="text-base font-normal text-gray-500"> {dv}</span>}
-      </div>
-      {phu && <div className="text-xs text-gray-500 tabular-nums">{phu}</div>}
+      {/* Điện 3 pha */}
+      {dien3.length > 0 && (
+        <Panel cls="c12" tieuDe="Điện 3 pha">
+          {chuaCoDien ? (
+            <div className="lom-note">Chưa nối được đồng hồ điện (đồng hồ đang tắt nguồn).</div>
+          ) : (
+            <div className="lom-elec">
+              {dien3.map((t) => (
+                <div key={t.key} className="lom-meter">
+                  <div className="nm">{t.ten}</div>
+                  <div className="v">{so(v[t.key], t.key === 'cosphi' ? 2 : 1)} <small>{t.dv}</small></div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Panel>
+      )}
     </div>
-  )
-}
-
-function Khoi({ tieuDe, children }: { tieuDe: string; children: React.ReactNode }) {
-  return (
-    <section className="rounded-xl border border-gray-200 bg-gray-50 p-3">
-      <h2 className="text-sm font-bold text-gray-700 mt-0 mb-2">{tieuDe}</h2>
-      {children}
-    </section>
   )
 }
 
 function Dong({ t, val }: { t: LoTag; val: number | boolean | null | undefined }) {
   const ten = t.ten.includes('·') ? t.ten.split('·').slice(1).join('·').trim() : t.ten
   return (
-    <tr className="border-b border-gray-100 last:border-0">
-      <td className="py-1 text-gray-600">{ten}{t.chuaRo && <ChuaRo />}</td>
-      <td className="py-1 text-right font-semibold tabular-nums">{so(val, 1)} <span className="text-gray-500 font-normal">{t.dv}</span></td>
-    </tr>
+    <>
+      <span className="k">{ten.charAt(0).toUpperCase() + ten.slice(1)}{t.chuaRo && <ChuaRo />}</span>
+      <span className="v">{so(val, 1)}{t.dv && <small>{t.dv}</small>}</span>
+    </>
   )
-}
-
-function ChuaRo({ text = 'Hệ số / ý nghĩa chưa xác nhận tại chỗ — đừng dựa vào số này' }: { text?: string }) {
-  return <Tooltip title={text}><span className="ml-1 text-xs text-amber-600 cursor-help">(?)</span></Tooltip>
 }
 
 // ── Biểu đồ lịch sử ──
@@ -258,7 +308,10 @@ function BieuDo({ live }: { live: LoLive }) {
     () => (live.meta?.tags ?? []).filter((t) => !t.bool && t.vai !== 'onoff').map((t) => ({ value: t.key, label: `${t.ten}${t.dv ? ` (${t.dv})` : ''}` })),
     [live.meta],
   )
+  const phone = useIsPhone()
   const nameOf = (k: string) => options.find((o) => o.value === k)?.label ?? k
+  // tên ngắn cho chú thích / khung số: "Van F1 · nhiệt thực (°C)" → "Van F1 (°C)"
+  const shortOf = (k: string) => nameOf(k).replace(' · nhiệt thực', '').replace('Nhiệt độ lò đốt', 'Lò đốt')
   const r = RANGES.find((x) => x.value === range)!
   const bucket = Math.max(10, Math.ceil(r.sec / 720)) // ≤ ~720 điểm mỗi đường
 
@@ -282,34 +335,53 @@ function BieuDo({ live }: { live: LoLive }) {
   }
 
   return (
-    <section className="rounded-xl border border-gray-200 bg-white p-3 mt-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <h2 className="text-sm font-bold text-gray-700 m-0">Lịch sử</h2>
-        <Segmented size="small" value={range} onChange={(x) => setRange(x as RangeKey)} options={RANGES.map(({ value, label }) => ({ value, label }))} />
-      </div>
+    <Panel cls="c8" tieuDe="Lịch sử" live={false}
+      phai={<Segmented size="small" value={range} onChange={(x) => setRange(x as RangeKey)} options={RANGES.map(({ value, label }) => ({ value, label }))} />}>
       <Select mode="multiple" className="w-full mb-2" placeholder="Chọn thông số để vẽ" value={keys} options={options} maxTagCount="responsive"
         onChange={(k: string[]) => { setKeys(k); localStorage.setItem(LUU_KEYS, JSON.stringify(k)) }} />
-      <PageState loading={hist.isLoading} error={hist.error} onRetry={() => hist.refetch()} minHeight={280}
-        empty={keys.length > 0 && data.length === 0}
-        emptyText="Chưa có số trong khoảng này (lịch sử bắt đầu lưu từ 22/12/2026; lò dừng thì chỉ lưu một mốc mỗi 5 phút).">
-        {keys.length > 0 && (
-          <div style={{ width: '100%', height: 320, minWidth: 0 }}>
-            <ResponsiveContainer width="100%" height={320} minWidth={0} initialDimension={{ width: 600, height: 320 }}>
-              <LineChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#eee" />
-                <XAxis dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={fmtX} fontSize={11} />
-                <YAxis fontSize={11} width={48} tickFormatter={(x: number) => fmtNum(x, 0)} />
-                <RTooltip labelFormatter={(x) => new Date(Number(x)).toLocaleString('vi-VN')}
-                  formatter={(val, name) => [fmtNum(Number(val), 2), nameOf(String(name))]} />
-                <Legend formatter={(k) => nameOf(String(k))} wrapperStyle={{ fontSize: 12 }} />
+      {keys.length === 0 ? (
+        <div className="lom-note" style={{ padding: '40px 0', textAlign: 'center' }}>Chọn ít nhất một thông số để vẽ.</div>
+      ) : hist.isLoading ? (
+        <div className="lom-note" style={{ padding: '40px 0', textAlign: 'center' }}>Đang tải lịch sử…</div>
+      ) : hist.error ? (
+        <div className="lom-note" style={{ padding: '40px 0', textAlign: 'center' }}>
+          Không tải được lịch sử. <a onClick={() => hist.refetch()} style={{ color: '#43b58a', cursor: 'pointer' }}>Thử lại</a>
+        </div>
+      ) : data.length === 0 ? (
+        <div className="lom-note" style={{ padding: '40px 0', textAlign: 'center' }}>
+          Chưa có số trong khoảng này (lịch sử bắt đầu lưu từ 22/12/2026; lò dừng thì chỉ lưu một mốc mỗi 5 phút).
+        </div>
+      ) : (
+        <>
+          <div style={{ width: '100%', height: phone ? 240 : 280, minWidth: 0 }}>
+            <ResponsiveContainer width="100%" height={phone ? 240 : 280} minWidth={0} initialDimension={{ width: 600, height: 280 }}>
+              <LineChart data={data} margin={{ top: 8, right: phone ? 6 : 12, left: phone ? -12 : 0, bottom: 0 }}>
+                <CartesianGrid stroke="#24362f" vertical={false} />
+                <XAxis dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={fmtX} fontSize={11}
+                  minTickGap={phone ? 36 : 24} stroke="#5f7269" tick={{ fill: '#8ea299' }} />
+                <YAxis fontSize={11} width={48} tickFormatter={(x: number) => fmtNum(x, 0)} stroke="#5f7269" tick={{ fill: '#8ea299' }} />
+                <RTooltip labelFormatter={(x) => new Date(Number(x)).toLocaleTimeString('vi-VN')}
+                  formatter={(val, name) => [fmtNum(Number(val), phone ? 0 : 1), shortOf(String(name))]}
+                  position={phone ? { y: 0 } : undefined}
+                  wrapperStyle={phone ? { fontSize: 11, maxWidth: '62%' } : { fontSize: 12 }}
+                  contentStyle={{ background: 'rgba(24,38,33,.94)', border: '1px solid #24362f', borderRadius: 8, color: '#e5eee9', padding: phone ? '4px 8px' : '6px 10px' }}
+                  itemStyle={{ padding: 0 }}
+                  labelStyle={{ color: '#8ea299', marginBottom: 2 }} />
                 {keys.map((k, i) => (
-                  <Line key={k} type="monotone" dataKey={k} stroke={SERIES_COLORS[i % SERIES_COLORS.length]} dot={false} strokeWidth={1.6} connectNulls isAnimationActive={false} />
+                  <Line key={k} type="monotone" dataKey={k} stroke={SERIES_COLORS[i % SERIES_COLORS.length]} dot={false}
+                    strokeWidth={k === 'burnerT' ? 2.2 : 1.6} connectNulls isAnimationActive={false} />
                 ))}
               </LineChart>
             </ResponsiveContainer>
           </div>
-        )}
-      </PageState>
-    </section>
+          {/* chú thích tự vẽ dưới biểu đồ — legend của recharts đè lên trục giờ trên điện thoại */}
+          <div className="lom-legend">
+            {keys.map((k, i) => (
+              <span key={k}><i style={{ background: SERIES_COLORS[i % SERIES_COLORS.length] }} />{shortOf(k)}</span>
+            ))}
+          </div>
+        </>
+      )}
+    </Panel>
   )
 }

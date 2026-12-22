@@ -27,6 +27,7 @@ import { useOpenTab } from '../../hooks/useOpenTab';
 import { useTabStore } from '../../stores/tabStore';
 import { useRawRole } from '../../hooks/useRawRole';
 import { usePatrolMe } from '../../hooks/usePatrolMe';
+import { useLoMe } from '../../hooks/useLoMe';
 import { useUnreadNotificationCount } from '../../hooks/useUnreadNotificationCount';
 import { NotificationBadge } from '../NotificationBadge';
 import { palette } from '../../theme/palette';
@@ -102,6 +103,7 @@ import {
   Activity,
   Gift,
   IdCard,
+  Flame,
 } from 'lucide-react';
 
 // ============================================================
@@ -129,6 +131,7 @@ interface MenuItem {
   adminOnly?: boolean;        // CHỈ Admin (vd Nhật ký kiểm toán tài chính) — ẩn kể cả khi mở group cho BGĐ/Kế toán
   hrOnly?: boolean;           // NHÂN SỰ: Admin / BGĐ / Hành chính - Tổng hợp (HCNS) — xem isHR
   patrolOnly?: boolean;       // Tuần tra bảo vệ: Ban Giám đốc / phòng HC-TH / minhld — luật ở DB (usePatrolMe)
+  loOnly?: boolean;           // Giám sát lò đốt: Ban Giám đốc / minhld — luật ở DB (useLoMe → fn_lo_is_viewer)
   requirePurchaseAccess?: boolean;
   requireB2BPurchaser?: boolean;
   approvalLevel?: boolean;
@@ -537,6 +540,17 @@ const getMenuGroups = (
     ],
   },
 
+  // ★ GIÁM SÁT MÁY — lò đốt / Apron (chỉ xem). Ban Giám đốc + minhld (loOnly, luật ở DB)
+  // ============================================================
+  {
+    title: 'GIÁM SÁT MÁY',
+    icon: <Flame size={18} />,
+    collapsible: true,
+    items: [
+      { path: '/monitoring/lo-dot', label: 'Lò đốt · Apron', icon: <Flame size={18} />, loOnly: true },
+    ],
+  },
+
   // ★ TÀI CHÍNH (vốn vay + tiền gửi + phải thu + dòng tiền) — chỉ Admin
   // ============================================================
   {
@@ -662,6 +676,7 @@ export function Sidebar() {
   const salesRole = useMemo(() => getSalesRole(user) || '', [user]);
   const rawRole = useRawRole();   // kho NVL: BGĐ / thủ kho / QC — hỏi DB qua fn_nvl_quyen (GĐ0)
   const canSeePatrol = !!usePatrolMe().data?.is_manager;
+  const canSeeLo = !!useLoMe().data?.viewer;
   
   const [pendingOTCount, setPendingOTCount] = useState(0);
   const [pendingLeaveCount, setPendingLeaveCount] = useState(0);
@@ -869,6 +884,7 @@ export function Sidebar() {
   // ── Permission checks — ★ CẬP NHẬT: thêm check requireB2BPurchaser ──
   const isItemVisible = (item: MenuItem): boolean => {
     if (item.patrolOnly) return canSeePatrol;   // đứng TRƯỚC isAdmin: admin khác cũng không thấy nếu DB không cho
+    if (item.loOnly) return canSeeLo;
     if (isAdmin) return true;
     if (item.adminOnly) return false;   // chỉ Admin (đã return true ở trên)
     if (item.managerOnly && !isManager) return false;

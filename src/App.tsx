@@ -231,6 +231,8 @@ const FleetPaymentRequestPrintPage = lazy(() => import('./pages/logistics/costs/
 // ===== TUẦN TRA BẢO VỆ — app điện thoại /m/bao-ve + trang quản lý /security/patrol =====
 const PatrolApp = lazy(() => import('./pages/mobile/patrol/PatrolApp'));
 const PatrolPage = lazy(() => import('./pages/security/PatrolPage'));
+// ===== GIÁM SÁT LÒ ĐỐT — chỉ xem, số do apps/lo-monitor trong mạng nhà máy đẩy lên =====
+const LoMonitorPage = lazy(() => import('./pages/monitoring/LoMonitorPage'));
 const FinanceLoanDashboard = lazy(() => import('./pages/finance/FinanceLoanDashboard'));
 const FinanceLoanListPage = lazy(() => import('./pages/finance/FinanceLoanListPage'));
 const FinanceDepositListPage = lazy(() => import('./pages/finance/FinanceDepositListPage'));
@@ -774,6 +776,9 @@ function App() {
 
               {/* ===== AN NINH — tuần tra bảo vệ (quyền kiểm ở DB: BGĐ / HC-TH / admin) ===== */}
               <Route path="security/patrol" element={<PatrolPage />} />
+
+              {/* ===== GIÁM SÁT LÒ ĐỐT (quyền kiểm ở DB: BGĐ / minhld) ===== */}
+              <Route path="monitoring/lo-dot" element={<LoMonitorPage />} />
 
               {/* ===== VỐN VAY NGÂN HÀNG (Admin only) ===== */}
               <Route path="finance">

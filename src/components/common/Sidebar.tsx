@@ -163,6 +163,7 @@ interface MenuGroup {
   requirePurchaseAccess?: boolean;
   requireB2BPurchaser?: boolean;
   hiddenByDefault?: boolean;
+  hidden?: boolean;           // ẩn hẳn khỏi menu (trang vẫn mở được bằng đường dẫn)
   allowedEmails?: string[];
   requireSalesRole?: boolean; // true = check getSalesRole
   adminOnly?: boolean;        // CHỈ Admin (vd Vốn vay — dữ liệu tài chính nhạy cảm)
@@ -558,6 +559,8 @@ const getMenuGroups = (
     icon: <Building2 size={18} />,
     collapsible: true,
     financeOnly: true,
+    hidden: true, // user ẩn 22/12/2026 — bỏ dòng này để hiện lại
+
     items: [
       { path: '/finance/cashflow', label: 'Dòng tiền tổng hợp', icon: <TrendingUp size={18} /> },
       { path: '/finance/overview', label: 'Vay vốn (vay·lãi·gửi·ĐB)', icon: <CreditCard size={18} />, extraActivePaths: ['/finance/credit-lines', '/finance/loans', '/finance/interest', '/finance/collaterals', '/finance/deposits'] },
@@ -900,6 +903,7 @@ export function Sidebar() {
   };
 
   const isGroupVisible = (group: MenuGroup): boolean => {
+    if (group.hidden) return false;
     if (group.adminOnly && !isAdmin) return false;
     if (group.financeOnly && !isFinance) return false;
     if (group.transportOnly && !isTransport) return false;

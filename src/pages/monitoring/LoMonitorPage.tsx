@@ -14,7 +14,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RTooltip, Resp
 import { useIsPhone } from '../../hooks/useIsPhone'
 import PageState from '../../components/common/PageState'
 import { useLoMe } from '../../hooks/useLoMe'
-import { loMonitorService, LO_STALE_SEC, type LoLive, type LoTag } from '../../services/loMonitorService'
+import { loMonitorService, LO_STALE_SEC, type LoLive, type LoQuat, type LoTag } from '../../services/loMonitorService'
 import { fmtNum } from '../../utils/format'
 import { palette } from '../../theme/palette'
 import './loMonitor.css'
@@ -48,11 +48,34 @@ function so(v: number | boolean | null | undefined, d = 1): string {
 }
 const kep = (x: number | null) => Math.max(0, Math.min(100, x ?? 0))
 
+/** Ba quạt làm nguội: máy đọc PLC còn gọi theo công suất (nhãn của dự án Kepware cũ). Chủ nhà máy xác nhận 23/12/2026:
+ *  30HP = F1 Cooling · 100HP = F2 Cooling · 10HP = F3 Cooling. ERP đổi tên theo MÃ quạt (mã giữ nguyên nên lịch sử vẫn liền),
+ *  xếp F1 → F3 và bỏ dấu "chưa rõ". tags.js của máy đọc đã sửa cùng tên; khi máy đọc chạy lại, meta tự mang tên mới. */
+const QUAT_COOLING: Record<string, { nhan: string; thuTu: number }> = {
+  Q30: { nhan: 'F1 Cooling', thuTu: 1 },
+  Q100: { nhan: 'F2 Cooling', thuTu: 2 },
+  Q10: { nhan: 'F3 Cooling', thuTu: 3 },
+}
+
+/** Quạt để vẽ: quạt lò giữ thứ tự máy đọc gửi, ba quạt làm nguội xếp cuối theo F1 → F3. */
+function quatHienThi(ds: LoQuat[]): LoQuat[] {
+  return ds
+    .map((q, i) => {
+      const c = QUAT_COOLING[q.id]
+      return { q: c ? { ...q, nhan: c.nhan, chac: true } : q, k: c ? 1000 + c.thuTu : i }
+    })
+    .sort((a, b) => a.k - b.k)
+    .map((x) => x.q)
+}
+
 /** Tên + đơn vị hiển thị của một thẻ. Tên do máy đọc PLC gửi lên (meta.tags); ERP sửa lại những thẻ mà máy đọc đặt tên sai:
- *  f1wt..f4wt là NHIỆT ĐỘ CÀI vùng °C (chương trình PLC ghi chú "SET NHIỆT ĐỘ F1–F4"), không phải "lệnh mở %". */
+ *  f1wt..f4wt là NHIỆT ĐỘ CÀI vùng °C (chương trình PLC ghi chú "SET NHIỆT ĐỘ F1–F4"), không phải "lệnh mở %";
+ *  thẻ của ba quạt làm nguội đổi "Quạt 10HP · …" thành "Quạt F3 Cooling · …" (xem QUAT_COOLING). */
 function nhanTag(t: LoTag): { ten: string; dv: string } {
   const m = /^f([1-4])wt$/.exec(t.key)
   if (m) return { ten: `Van F${m[1]} · nhiệt độ cài`, dv: '°C' }
+  const c = t.quat ? QUAT_COOLING[t.quat] : undefined
+  if (c) return { ten: t.ten.replace(/^Quạt .+? ·/, `Quạt ${c.nhan} ·`), dv: t.dv }
   return { ten: t.ten, dv: t.dv }
 }
 
@@ -203,7 +226,7 @@ function Panel({ cls, tieuDe, phai, children, live = true }: { cls: string; tieu
 function Bang({ live, stale }: { live: LoLive; stale: boolean }) {
   const v = live.vals
   const tags = live.meta?.tags ?? []
-  const quat = live.meta?.quat ?? []
+  const quat = quatHienThi(live.meta?.quat ?? [])
   const n = (k: string) => (typeof v[k] === 'number' ? (v[k] as number) : null)
   const burnerT = n('burnerT')
   const nhomTag = (g: string) => tags.filter((t) => t.nhom === g)

@@ -17,6 +17,15 @@ interface EmployeeFormData {
   status?: string
 }
 
+// Form gửi '' cho ô bỏ trống, nhưng cột date (ngày sinh, ngày vào làm), uuid (phòng ban, chức vụ) và gender
+// (CHECK male|female|other) không nhận '' → hồ sơ chỉ có họ tên bị từ chối. Đổi '' thành null trước khi ghi.
+// (25/12/2026 — tạo hồ sơ cho công nhân chấm công bằng máy, chưa có ngày sinh/ngày vào làm.)
+function emptyToNull<T extends object>(row: T): T {
+  return Object.fromEntries(
+    Object.entries(row).map(([k, v]) => [k, typeof v === 'string' && v.trim() === '' ? null : v]),
+  ) as T
+}
+
 /** Trạng thái hồ sơ nhân viên (EmployeeStatus) — MỘT nguồn nhãn + màu (antd) cho Sổ nhân viên và form. */
 export const EMPLOYEE_STATUS_LABELS: Record<string, string> = {
   active: 'Đang làm việc',
@@ -105,7 +114,7 @@ export const employeeService = {
   async create(employee: EmployeeFormData): Promise<Employee> {
     const { data, error } = await supabase
       .from('employees')
-      .insert(employee)
+      .insert(emptyToNull(employee))
       .select()
       .single()
 
@@ -117,7 +126,7 @@ export const employeeService = {
   async update(id: string, employee: Partial<EmployeeFormData>): Promise<Employee> {
     const { data, error } = await supabase
       .from('employees')
-      .update(employee)
+      .update(emptyToNull(employee))
       .eq('id', id)
       .select()
       .single()

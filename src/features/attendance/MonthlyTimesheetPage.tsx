@@ -58,13 +58,16 @@ const COL_NAME_LEFT = COL_STT
 // ── Ẩn 1 số NV trên bảng công của phòng QLSX (managers/admin không chấm công)
 //    Mã NV đã đổi sang dạng số (8999…) — cập nhật 2026-06-02 vì mã HA-XXXX cũ
 //    không còn khớp nên các NV này lại hiện ra trên bảng/Excel.
+//    25/12/2026: Lê Vang, Phạm Bá Lượng, Trần Văn Hiền chuyển sang Bộ phận Sản xuất
+//    (chấm bằng máy chấm công) nên bỏ khỏi danh sách ẩn.
 const QLSX_DEPT_ID = 'd0000000-0000-0000-0000-000000000002'
 const QLSX_HIDDEN_EMPLOYEE_CODES = new Set([
-  '8999300000181', // Lê Vang
-  '8999300000570', // Phạm Bá Lượng
-  '8999300000563', // Trần Văn Hiền
   '8999300000419', // Lê Duy Minh
 ])
+
+// Bộ phận Sản xuất (HAP-SX, trực thuộc QLSX): công nhân chấm công bằng MÁY CHẤM CÔNG khuôn mặt,
+// không dùng app — migration hr_bo_phan_san_xuat_p1.sql. Khi dữ liệu máy đã nối vào ERP thì sửa câu ghi chú bên dưới.
+const SX_DEPT_CODE = 'HAP-SX'
 
 // Symbol có nghĩa "đi làm" — dùng để check NV có làm việc thật vào ngày lễ không.
 // Loại trừ L/P/X/—/'': nghỉ lễ / phép / vắng / chưa tới / trống.
@@ -106,6 +109,7 @@ export default function MonthlyTimesheetPage() {
   })
 
   const effectiveDeptId = selectedDept === 'all' ? undefined : selectedDept
+  const isSxDept = departments.find(d => d.id === selectedDept)?.code === SX_DEPT_CODE
 
   const { data: timesheet, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['monthly-timesheet', selectedYear, selectedMonth, effectiveDeptId],
@@ -116,7 +120,7 @@ export default function MonthlyTimesheetPage() {
   const daysInMonth = timesheet?.daysInMonth || new Date(selectedYear, selectedMonth, 0).getDate()
 
   // Filter ẩn các NV không chấm công của phòng QLSX (xem const QLSX_HIDDEN_EMPLOYEE_CODES)
-  // Khi user chọn "Phòng QLSX" → bỏ 4 người. Các phòng khác giữ nguyên.
+  // Khi user chọn "Phòng QLSX" → bỏ những người trong danh sách ẩn. Các phòng khác giữ nguyên.
   const displayedTimesheet = useMemo(() => {
     if (!timesheet) return null
     if (selectedDept === QLSX_DEPT_ID) {
@@ -206,6 +210,11 @@ export default function MonthlyTimesheetPage() {
               ))}
             </div>
           </div>
+          {isSxDept && (
+            <p className="mt-2 text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
+              Bộ phận này chấm công bằng máy chấm công khuôn mặt, không dùng app. Dữ liệu từ máy đang chạy thử, chưa đưa vào bảng này.
+            </p>
+          )}
         </div>
       </div>
 

@@ -201,7 +201,7 @@ test('Vào 11:20 (không gần giờ bắt đầu ca nào) → chờ xác nhận
 // ─── Bấm lặp / quẹt thêm ─────────────────────────────────────────────────────
 test('Bấm lặp 3 lần lúc vào → 1 lượt vào, lấy lượt đầu', () => {
   const p = mot(xep(['2026-12-25 05:50:10', '2026-12-25 05:51:30', '2026-12-25 05:58:00', '2026-12-25 18:00:40'], '26 08:00'));
-  assertEqual(gioVN(p.vao), '05:50');
+  assertEqual(gioVN(p.vao!), '05:50');
   assertEqual(p.luotQuet.length, 4);
   assertEqual(p.ca?.code, 'LONG_DAY');
 });
@@ -223,7 +223,7 @@ test('Quẹt thêm 18:40 sau lượt ra 18:02 → không mở phiên mới', () 
 test('Lượt lạc 03:30 rồi vào thật 05:50 → lấy 05:50 làm giờ vào', () => {
   const p = mot(xep(['25 03:30', '25 05:50', '25 18:00'], '26 08:00'));
   assertEqual(p.ca?.code, 'LONG_DAY');
-  assertEqual(gioVN(p.vao), '05:50');
+  assertEqual(gioVN(p.vao!), '05:50');
   assert(p.lyDo.includes('03:30'), p.lyDo);
 });
 
@@ -282,12 +282,78 @@ test('Lịch kíp Ca ngày, không quẹt ra → giữa ca đang làm; quá gi�
   assert(p.canhBao.includes('thieu_luot_ra') && p.canhBao.includes('theo_lich_kip'));
 });
 
-test('Lịch kíp ghi Ca đêm nhưng quẹt 05:50 → 18:02 → lệch lịch, chờ xác nhận', () => {
-  const p = mot(xep(['25 05:50', '25 18:02'], '26 08:00', { caDuKien: () => 'LONG_NIGHT' }));
+test('Lịch kíp ghi Ca 2 nhưng quẹt 05:50 → 18:02 → lệch lịch, chờ xác nhận', () => {
+  const p = mot(xep(['25 05:50', '25 18:02'], '26 08:00', { caDuKien: () => 'SHORT_2' }));
   assertEqual(p.trangThai, 'cho_xac_nhan');
   assert(p.canhBao.includes('lech_lich_kip'));
   assertEqual(p.phuongAn[0].ca[0].code, 'LONG_DAY');
-  assert(p.lyDo.includes('Ca đêm (Dài)'), p.lyDo);
+  assert(p.lyDo.includes('Ca 2 (Ngắn)'), p.lyDo);
+});
+
+// ─── Lịch kíp: lượt RA thiếu lượt vào (Lớp 2) ────────────────────────────────
+// Kíp đêm làm đêm 24/12, sáng 25/12 ra ca; máy mới ghi từ 01:20 25/12 nên không có lượt vào 18h hôm trước.
+const LICH_DEM = { caDuKien: () => 'LONG_NIGHT' };
+const LICH_NGAY = { caDuKien: () => 'LONG_DAY' };
+
+test('Kíp đêm ra ca 05:47, thiếu lượt vào → phiên ngày 24 chờ xác nhận; 17:52 là VÀO ca đêm mới', () => {
+  const ps = xep(['25 05:47', '25 17:52'], '25 20:00', LICH_DEM);
+  assertEqual(ps.length, 2, 'số phiên');
+  const [raSang, dem] = ps;
+  assertEqual(raSang.vao, null);
+  assertEqual(gioVN(raSang.ra!), '05:47');
+  assertEqual(raSang.ngay, '2026-12-24');
+  assertEqual(raSang.trangThai, 'cho_xac_nhan');
+  assertEqual(raSang.cong, 0, 'thiếu vào không tự cộng công');
+  assert(raSang.canhBao.includes('thieu_luot_vao'));
+  assertEqual(raSang.phuongAn[0].ca[0].code, 'LONG_NIGHT');
+  assert(raSang.lyDo.includes('Ca đêm (Dài) ngày 24/12'), raSang.lyDo);
+  assertEqual(gioVN(dem.vao!), '17:52');
+  assertEqual(dem.ngay, '2026-12-25');
+  assertEqual(dem.trangThai, 'dang_lam');
+});
+
+test('Cùng các lượt đó nhưng KHÔNG có lịch kíp → 05:47 vẫn là lượt vào (luật cũ, ghép thành ca ngày)', () => {
+  const p = mot(xep(['25 05:47', '25 17:52'], '25 20:00'));
+  assertEqual(gioVN(p.vao!), '05:47');
+  assertEqual(p.ca?.code, 'LONG_DAY');
+});
+
+test('Kíp đêm cả đêm có lịch: 25 17:52 → 26 06:01 → Ca đêm theo lịch, 1,5 công', () => {
+  const ps = xep(['25 05:47', '25 17:52', '26 06:01'], '26 08:00', LICH_DEM);
+  assertEqual(ps.length, 2, 'số phiên');
+  const dem = ps[1];
+  assertEqual(dem.trangThai, 'da_chot');
+  assertEqual(dem.ca?.code, 'LONG_NIGHT');
+  assertEqual(dem.ngay, '2026-12-25');
+  assertEqual(dem.cong, 1.5);
+  assert(dem.canhBao.includes('theo_lich_kip'));
+});
+
+test('Kíp ngày có lịch: vào 05:45 không bị hiểu là lượt ra; ra 18:00 → Ca ngày theo lịch', () => {
+  const p = mot(xep(['25 05:45', '25 18:00'], '26 08:00', LICH_NGAY));
+  assertEqual(gioVN(p.vao!), '05:45');
+  assertEqual(p.trangThai, 'da_chot');
+  assertEqual(p.ca?.code, 'LONG_DAY');
+});
+
+test('Quên quẹt vào ca ngày: chỉ có 18:01 → thiếu vào (chờ xác nhận); 05:50 hôm sau là lượt VÀO', () => {
+  const ps = xep(['25 18:01', '26 05:50'], '26 09:00', LICH_NGAY);
+  assertEqual(ps.length, 2, 'số phiên');
+  assertEqual(ps[0].vao, null);
+  assertEqual(ps[0].ngay, '2026-12-25');
+  assertEqual(ps[0].trangThai, 'cho_xac_nhan');
+  assertEqual(ps[0].phuongAn[0].ca[0].code, 'LONG_DAY');
+  assertEqual(gioVN(ps[1].vao!), '05:50');
+  assertEqual(ps[1].ngay, '2026-12-26');
+  assertEqual(ps[1].trangThai, 'dang_lam');
+});
+
+test('Ngày đổi kíp: lượt khớp cả giờ ra ca đêm hôm trước lẫn giờ vào ca ngày theo lịch → là lượt VÀO', () => {
+  const lich = { caDuKien: (n: string) => (n === '2026-12-24' ? 'LONG_NIGHT' : 'LONG_DAY') };
+  const p = mot(xep(['25 05:55', '25 18:03'], '26 08:00', lich));
+  assertEqual(gioVN(p.vao!), '05:55');
+  assertEqual(p.ca?.code, 'LONG_DAY');
+  assertEqual(p.trangThai, 'da_chot');
 });
 
 // ─── Phiên ca trưởng đã xác nhận ─────────────────────────────────────────────

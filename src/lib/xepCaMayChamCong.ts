@@ -25,6 +25,15 @@
 // (vào ↔ ra), vì giờ đổi ca 6h/18h đối xứng. Chỗ chặn: lịch kíp (caDuKien) và phiên ca trưởng đã xác nhận
 // (phienCoDinh — lượt trong phiên đó không ghép lại, và phiên đó là vách ngăn cho việc ghép).
 //
+// Lịch kíp (Lớp 2 — 2 kíp ngày/đêm, mỗi người thuộc một kíp, kíp nào làm ca nào theo từng ngày):
+//  - Không có phiên mở mà lượt quẹt khớp GIỜ HẾT CA theo lịch (hôm trước hoặc hôm nay) và KHÔNG khớp giờ
+//    vào ca nào theo lịch → đó là lượt RA thiếu lượt vào (vd kíp đêm ra ca 6h sáng mà lượt vào 18h hôm trước
+//    không có — máy mới bắt đầu ghi, hoặc người đó quên quẹt). Phiên thiếu vào luôn CHỜ CA TRƯỞNG XÁC NHẬN
+//    (kèm phương án theo lịch), không tự cộng công.
+//  - Dãy "05:50 rồi 18:02" của người làm ca ngày giống hệt "ra ca đêm 05:50, vào ca đêm 18:02" — chỉ lịch kíp
+//    phân biệt được. Vì vậy lịch kíp là NGUỒN SỰ THẬT về vào/ra: hai kíp đổi ca thì phải sửa lịch ngay hôm đó,
+//    lịch sai thì giờ bị đọc đảo.
+//
 // Khác app một chỗ (cố ý): "về sớm" = ra trước giờ hết ca. App tính theo "thiếu giờ làm" nên người vào trễ
 // mà ra đúng giờ bị tính cả trễ lẫn về sớm.
 // ============================================================================
@@ -67,7 +76,7 @@ export type TrangThaiPhien =
   | 'cho_xac_nhan'  // ca trưởng phải xác nhận (ra giữa hai ca, thiếu ra, 2 ca liền, lệch lịch kíp…)
 
 export type CanhBao =
-  | 'vao_tre' | 've_som' | 'o_lai' | 'thieu_luot_ra' | 'quet_them'
+  | 'vao_tre' | 've_som' | 'o_lai' | 'thieu_luot_ra' | 'thieu_luot_vao' | 'quet_them'
   | 'ra_giua_hai_ca' | 'hai_ca_lien' | 'theo_lich_kip' | 'lech_lich_kip'
   | 'vao_ngoai_gio_ca' | 'ra_qua_som' | 'o_lai_qua_lau' | 'khop_nhieu_ca'
   | 'doi_kip'  // đổi ca ngày ↔ ca đêm so với phiên ngay trước — nếu không đổi kíp thì có thể đã quên quẹt
@@ -82,8 +91,9 @@ export interface PhuongAnCa {
 
 export interface PhienLam {
   ngay: string              // ngày công (lịch VN) = ngày BẮT ĐẦU ca (ca đêm 18h→6h tính cho ngày vào)
-  vao: number               // epoch ms
+  vao: number | null        // epoch ms; null = thiếu lượt vào (lượt đầu là lượt RA của ca theo lịch kíp)
   ra: number | null
+  moc: number               // mốc sắp xếp: giờ vào, hoặc giờ ra khi thiếu lượt vào
   luotQuet: number[]        // mọi lượt thuộc phiên (kể cả bấm lặp / quẹt thêm)
   trangThai: TrangThaiPhien
   ca: CaMau | null          // ca đã chốt (null khi chưa chốt)
@@ -144,6 +154,9 @@ function congNgay(ngay: string, n: number): string {
   return ngayVN(mocVN(ngay, '12:00') + n * NGAY_MS)
 }
 
+/** '2026-12-24' → '24/12'. */
+const ngayNgan = (ngay: string) => `${ngay.slice(8, 10)}/${ngay.slice(5, 7)}`
+
 /** Số phút trọn từ a tới b (âm nếu b trước a) — làm tròn xuống như app chấm công. */
 function phutGiua(a: number, b: number): number {
   return Math.floor((b - a) / PHUT)
@@ -162,7 +175,12 @@ export function thoiLuong(phut: number): string {
 // ── Gom lượt bấm lặp, ghép vào/ra ────────────────────────────────────────────
 
 interface Cum { dau: number; cuoi: number; luot: number[] }
-interface PhienTho { vao: Cum; ra: Cum | null; them: Cum[] }
+/** Một lần làm ca theo lịch kíp (giờ thật của ngày đó). */
+interface CaLich { ca: CaMau; ngay: string; batDau: number; ketThuc: number }
+/** vao = null: lượt RA thiếu lượt vào — kèm ca theo lịch kíp mà lượt đó khớp giờ hết ca. */
+type PhienTho =
+  | { vao: Cum; ra: Cum | null; them: Cum[] }
+  | { vao: null; ra: Cum; them: Cum[]; lich: CaLich }
 
 function gomCum(luot: number[], gomPhut: number): Cum[] {
   const ds = [...new Set(luot)].sort((a, b) => a - b)
@@ -179,9 +197,9 @@ function gomCum(luot: number[], gomPhut: number): Cum[] {
   return kq
 }
 
-function ghepPhien(cum: Cum[], L: LuatXepCa): PhienTho[] {
+function ghepPhien(cum: Cum[], L: LuatXepCa, raThieuVao: (c: Cum) => CaLich | null): PhienTho[] {
   const kq: PhienTho[] = []
-  let mo: PhienTho | null = null
+  let mo: { vao: Cum; ra: Cum | null; them: Cum[] } | null = null
   let vuaDong: PhienTho | null = null
   for (const c of cum) {
     if (mo) {
@@ -202,11 +220,75 @@ function ghepPhien(cum: Cum[], L: LuatXepCa): PhienTho[] {
       vuaDong.them.push(c)
       continue
     }
+    const lich = raThieuVao(c)
+    if (lich) {
+      // Lượt RA của ca theo lịch kíp mà không có lượt vào → phiên riêng, đóng luôn
+      const p: PhienTho = { vao: null, ra: c, them: [], lich }
+      kq.push(p)
+      vuaDong = p
+      continue
+    }
     mo = { vao: c, ra: null, them: [] }
     vuaDong = null
   }
   if (mo) kq.push(mo)
   return kq
+}
+
+// ── Lịch kíp ─────────────────────────────────────────────────────────────────
+
+function caTheoLich(ngay: string, caMau: CaMau[], tc: TuyChonXepCa): CaLich | null {
+  const ma = tc.caDuKien?.(ngay)
+  const ca = ma ? caMau.find(c => c.code === ma) : undefined
+  if (!ca) return null
+  return { ca, ngay, batDau: mocVN(ngay, ca.batDau), ketThuc: mocVN(ca.quaDem ? congNgay(ngay, 1) : ngay, ca.ketThuc) }
+}
+
+/**
+ * Lượt quẹt (lúc không có phiên mở) có phải lượt RA thiếu lượt vào không: khớp giờ hết ca theo lịch kíp
+ * (hôm trước / hôm nay) và không khớp giờ vào ca nào theo lịch. Không có lịch → không bao giờ (giữ luật cũ).
+ */
+function timRaThieuVao(c: Cum, caMau: CaMau[], L: LuatXepCa, tc: TuyChonXepCa): CaLich | null {
+  if (!tc.caDuKien) return null
+  const n0 = ngayVN(c.dau)
+  let khop: CaLich | null = null
+  for (const d of [-1, 0]) {
+    const x = caTheoLich(congNgay(n0, d), caMau, tc)
+    if (!x) continue
+    const lechRa = phutGiua(x.ketThuc, c.cuoi)
+    if (lechRa >= -L.raTruocHetCaPhut && lechRa <= L.raSauHetCaPhut) { khop = x; break }
+  }
+  if (!khop) return null
+  for (const d of [-1, 0, 1]) {
+    const x = caTheoLich(congNgay(n0, d), caMau, tc)
+    if (!x) continue
+    const lechVao = phutGiua(x.batDau, c.dau)
+    if (lechVao >= -L.vaoSomToiDaPhut && lechVao <= L.vaoTreToiDaPhut) return null // khớp giờ vào ca → là lượt vào
+  }
+  return khop
+}
+
+/** Phiên chỉ có lượt RA (thiếu vào): luôn chờ ca trưởng xác nhận, phương án = ca theo lịch kíp. */
+function xepRaThieuVao(pt: { ra: Cum; them: Cum[]; lich: CaLich }, L: LuatXepCa): PhienLam {
+  const { ca, ngay, ketThuc } = pt.lich
+  const ra = pt.ra.cuoi
+  const lechRa = phutGiua(ketThuc, ra)
+  const canhBao: CanhBao[] = ['thieu_luot_vao', 'theo_lich_kip']
+  let ghi = ''
+  if (-lechRa > ca.veSomChoPhepPhut) { canhBao.push('ve_som'); ghi += ` Ra sớm ${thoiLuong(-lechRa)} so với giờ hết ca.` }
+  if (lechRa >= L.baoOLaiTuPhut) { canhBao.push('o_lai'); ghi += ` Ra sau giờ hết ca ${thoiLuong(lechRa)}.` }
+  if (pt.them.length) canhBao.push('quet_them')
+  const ghiQuetThem = pt.them.length ? ` Có quẹt thêm lúc ${pt.them.map(c => gioVN(c.dau)).join(', ')}.` : ''
+  return {
+    ngay, vao: null, ra, moc: ra,
+    luotQuet: [...pt.ra.luot, ...pt.them.flatMap(c => c.luot)].sort((a, b) => a - b),
+    trangThai: 'cho_xac_nhan', ca: null,
+    phuongAn: [{ ca: [ca], ngay, moTa: `${ca.ten} ngày ${ngayNgan(ngay)} (thiếu lượt vào)`, lech: 0 }],
+    lyDo: `Ra ${gioVN(ra)} ngày ${ngayNgan(ngayVN(ra))}, không có lượt vào → theo lịch kíp là ${ca.ten} ngày `
+      + `${ngayNgan(ngay)} (hết ca ${gioVN(ketThuc)}).${ghi} Chờ ca trưởng xác nhận.${ghiQuetThem}`,
+    canhBao,
+    cong: 0, phutLam: 0, phutTre: 0, phutVeSom: 0, phutOLai: 0, trangThaiCong: 'present',
+  }
 }
 
 // ── Ca ứng viên theo giờ vào ─────────────────────────────────────────────────
@@ -290,6 +372,7 @@ function tinhSo(ca: CaMau, u: UngVien, vao: number, ra: number | null) {
 // ── Xếp một phiên ────────────────────────────────────────────────────────────
 
 function xepMotPhien(pt0: PhienTho, caMau: CaMau[], L: LuatXepCa, tc: TuyChonXepCa): PhienLam {
+  if (pt0.vao === null) return xepRaThieuVao(pt0, L)
   // Lượt vào lạc giờ (vd 03:30, không gần ca nào) mà ngay sau có lượt khớp giờ bắt đầu ca → lấy lượt đó làm giờ vào
   let pt = pt0
   if (ungVienTheoGioVao(pt.vao.dau, caMau, L).length === 0) {
@@ -312,7 +395,7 @@ function xepMotPhien(pt0: PhienTho, caMau: CaMau[], L: LuatXepCa, tc: TuyChonXep
   const ganNhat = [...don].sort((a, b) => Math.abs(a.lechVao) - Math.abs(b.lechVao))[0]
 
   const khung = {
-    ngay: ganNhat?.ngay ?? ngayVN(vao), vao, ra, luotQuet, ca: null as CaMau | null, phuongAn: [] as PhuongAnCa[],
+    ngay: ganNhat?.ngay ?? ngayVN(vao), vao, ra, moc: vao, luotQuet, ca: null as CaMau | null, phuongAn: [] as PhuongAnCa[],
     cong: 0, phutLam: ra != null ? Math.max(0, phutGiua(vao, ra) - 60) : 0,
     phutTre: 0, phutVeSom: 0, phutOLai: 0, trangThaiCong: 'present' as PhienLam['trangThaiCong'],
   }
@@ -461,7 +544,7 @@ function xepMotPhien(pt0: PhienTho, caMau: CaMau[], L: LuatXepCa, tc: TuyChonXep
  * Xếp ca cho MỘT người từ các lượt quẹt (epoch ms, thứ tự tuỳ ý, được trùng).
  * caMau: chỉ đưa các ca bộ phận thật sự làm (vd Bộ phận Sản xuất: 3 ca ngắn + 2 ca dài, KHÔNG đưa ca hành
  * chính — người vào trễ ca ngày mà ra sớm sẽ bị khớp nhầm "HC Sản xuất").
- * Kết quả xếp theo giờ vào. Hàm tất định: cùng lượt quẹt + cùng bayGio → cùng kết quả (chạy lại không đổi phiên cũ).
+ * Kết quả xếp theo mốc (giờ vào, hoặc giờ ra khi thiếu vào). Hàm tất định: cùng lượt quẹt + cùng bayGio → cùng kết quả (chạy lại không đổi phiên cũ).
  */
 export function xepCaMotNguoi(luot: number[], caMau: CaMau[], tc: TuyChonXepCa): PhienLam[] {
   const L: LuatXepCa = { ...LUAT_XEP_CA, ...(tc.luat || {}) }
@@ -482,11 +565,12 @@ export function xepCaMotNguoi(luot: number[], caMau: CaMau[], tc: TuyChonXepCa):
   }
 
   const kq: PhienLam[] = []
+  const raThieuVao = (c: Cum) => timRaThieuVao(c, caMau, L, tc)
   for (const d of doan) {
     if (!d.length) continue
-    for (const pt of ghepPhien(gomCum(d, L.gomTrongPhut), L)) kq.push(xepMotPhien(pt, caMau, L, tc))
+    for (const pt of ghepPhien(gomCum(d, L.gomTrongPhut), L, raThieuVao)) kq.push(xepMotPhien(pt, caMau, L, tc))
   }
-  kq.sort((a, b) => a.vao - b.vao)
+  kq.sort((a, b) => a.moc - b.moc)
 
   // Đổi ca ngày ↔ ca đêm so với phiên đã chốt ngay trước (≤ 36h): đổi kíp thật, hoặc quên quẹt làm lượt bị hiểu đảo.
   // Không đổi trạng thái — chỉ ghi để ca trưởng soát. Phiên theo lịch kíp thì không cần.
@@ -494,7 +578,7 @@ export function xepCaMotNguoi(luot: number[], caMau: CaMau[], tc: TuyChonXepCa):
   for (const p of kq) {
     if (p.trangThai !== 'da_chot' || !p.ca) continue
     if (truoc?.ca && !p.canhBao.includes('theo_lich_kip') && truoc.ca.quaDem !== p.ca.quaDem
-      && p.vao - (truoc.ra ?? truoc.vao) <= 36 * 3_600_000) {
+      && p.moc - (truoc.ra ?? truoc.moc) <= 36 * 3_600_000) {
       p.canhBao.push('doi_kip')
       p.lyDo += ` Phiên trước là ${truoc.ca.ten} — nếu không đổi kíp thì có thể đã quên quẹt một lượt.`
     }

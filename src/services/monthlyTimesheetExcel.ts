@@ -37,12 +37,14 @@ const SYMBOL_FILL: Record<string, string> = {
   'HC': 'F3F4F6', 'P': 'FFEDD5', 'CT': 'E0F2FE', '2ca': 'FEF3C7',
   'L': 'FDE68A',  // vàng đậm — Nghỉ lễ
   'X': 'FEE2E2',
+  'V': 'F0F9FF',  // sky-50 — máy chấm công: đã vào, chưa chốt ca
 }
 const SYMBOL_FONT: Record<string, string> = {
   'S': '1D4ED8', 'Đ': '6D28D9', 'C2': '047857',
   'HC': '4B5563', 'P': 'EA580C', 'CT': '0369A1', '2ca': 'B45309',
   'L': '92400E',  // amber-800
   'X': 'DC2626',
+  'V': '0369A1',  // sky-700
 }
 
 // Border style
@@ -391,6 +393,8 @@ export async function exportMonthlyTimesheetExcel(data: MonthlyTimesheetData): P
     ['L', 'Nghỉ lễ', '1 công — ngày lễ VN, NV không đi làm'],
     ['(viền vàng)', 'Đi làm ngày lễ', '1 công + 1 ngày nghỉ bù sau (xin qua leave_request)'],
     ['X', 'Vắng không phép', ''],
+    ['V', 'Chưa chốt ca (máy chấm công)', 'Đã vào ca, chờ lượt ra / ca trưởng xác nhận — chưa tính công'],
+    ['(ô trống)', 'Chưa có dữ liệu', 'Trước ngày bộ phận bắt đầu chấm bằng máy — không tính vắng'],
   ]
 
   legendData.forEach((rowData, ri) => {
@@ -492,6 +496,8 @@ export async function exportEmployeeMonthlyExcel(emp: EmployeeMonthlySummary, mo
     const ghichu = day.holidayName ? `Lễ: ${day.holidayName}`
       : day.isBusinessTrip ? 'Công tác'
       : day.isLeave ? `Nghỉ phép${day.leaveType ? ` (${day.leaveType})` : ''}`
+      : day.symbol === 'V' ? 'Máy chấm công: chưa chốt ca (chờ lượt ra / ca trưởng xác nhận)'
+      : day.beforeDataStart ? 'Chưa có dữ liệu (trước ngày chấm bằng máy)'
       : day.autoCheckout ? 'Hệ thống tự chốt ca' : ''
     const isWorkedHoliday = day.isHoliday && WORKING_SYMBOLS.has(day.symbol)
     const rowBg = dt.getDay() === 0 ? 'FEF2F2' : (day.isHoliday ? 'FEF3C7' : (i % 2 ? 'F9FAFB' : WHITE))

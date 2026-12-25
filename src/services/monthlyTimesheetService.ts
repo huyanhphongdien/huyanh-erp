@@ -9,6 +9,23 @@
 import { supabase } from '../lib/supabase'
 
 // ============================================================================
+// MÁY CHẤM CÔNG KHUÔN MẶT (25/12/2026)
+// ============================================================================
+
+/**
+ * Bộ phận chấm công bằng MÁY CHẤM CÔNG → ngày bắt đầu có dữ liệu máy trên ERP.
+ * Ngày TRƯỚC mốc: ERP chưa nối máy nên không có dữ liệu → ô trống, KHÔNG tính vắng (owner duyệt 25/12/2026).
+ */
+export const CHAM_MAY_BAT_DAU: Record<string, string> = {
+  'HAP-SX': '2026-12-25',
+}
+
+/** Lượt do máy tính nhà máy nạp từ máy chấm công: attendance.check_in_device bắt đầu bằng 'mcc|'. */
+export function laLuotMayChamCong(device: string | null | undefined): boolean {
+  return (device || '').startsWith('mcc|')
+}
+
+// ============================================================================
 // TYPES
 // ============================================================================
 
@@ -23,8 +40,9 @@ export type DaySymbol =
   | '2ca'  // ★ 2 ca trong ngày
   | 'L'    // ★ Nghỉ lễ (public holiday — 1 công, không đi làm)
   | 'X'    // Vắng không phép
+  | 'V'    // ★ Máy chấm công: đã vào, CHƯA chốt ca (chờ lượt ra / ca trưởng xác nhận) — 0 công
   | '—'    // Chưa tới ngày / CN
-  | ''     // Trống (không có data)
+  | ''     // Trống (không có data — gồm ngày trước khi bộ phận bắt đầu chấm bằng máy)
 
 /** Chi tiết 1 ngày của 1 NV */
 export interface DayDetail {
@@ -52,6 +70,8 @@ export interface DayDetail {
   dayWorkUnits: number      // Tổng công trong ngày (1.0, 2.0...)
   allShiftNames: string[]   // ["Ca sáng", "Ca đêm"]
   allShiftWorkUnits: number[]  // [1.0, 1.5] — work_units chuẩn của từng ca từ shifts table
+  beforeDataStart?: boolean // ★ Ngày trước khi bộ phận bắt đầu chấm bằng máy (CHAM_MAY_BAT_DAU) — chưa có dữ liệu
+  ghiChuMay?: string | null // ★ Lượt máy chấm công: lời giải thích của lớp xếp ca (attendance.notes) — vì sao chốt / vì sao chờ
 }
 
 /** Tổng hợp 1 NV trong tháng */
@@ -172,7 +192,7 @@ export const monthlyTimesheetService = {
     // ① Lấy danh sách nhân viên
     let empQuery = supabase
       .from('employees')
-      .select('id, code, full_name, email, department_id, department:departments!employees_department_id_fkey(id, name)')
+      .select('id, code, full_name, email, department_id, department:departments!employees_department_id_fkey(id, name, code)')
       .eq('status', 'active')
       .order('full_name')
 
@@ -206,7 +226,7 @@ export const monthlyTimesheetService = {
       .select(`
         id, employee_id, date, check_in_time, check_out_time,
         working_minutes, overtime_minutes, late_minutes, early_leave_minutes,
-        status, auto_checkout, shift_id, work_units,
+        status, auto_checkout, shift_id, work_units, check_in_device, notes,
         shift:shifts!attendance_shift_id_fkey(code, name, crosses_midnight, work_units)
       `)
       .in('employee_id', empIds)
@@ -247,6 +267,8 @@ export const monthlyTimesheetService = {
 
     for (const emp of employees || []) {
       const dept = Array.isArray(emp.department) ? emp.department[0] : emp.department
+      // ★ Bộ phận chấm bằng máy: ngày trước mốc bắt đầu = chưa có dữ liệu (không tính vắng)
+      const batDau = dept?.code ? CHAM_MAY_BAT_DAU[dept.code] : undefined
       const empAttendances = (attendances || []).filter(a => a.employee_id === emp.id)
       const empLeaves = leaveRecords.filter(l => l.employee_id === emp.id)
 
@@ -281,10 +303,13 @@ export const monthlyTimesheetService = {
         // Tìm attendance records cho ngày này
         // ★ Hỗ trợ multi-shift: NV có thể đi 2 ca/ngày (VD: Ca 1 + Ca 3 = 2.0 công)
         const dayAtts = empAttendances.filter(a => a.date === dateStr)
-        const validAtts = dayAtts.filter(a => a.check_in_time)
+        // ★ Lượt máy chấm công CHƯA chốt ca (đã vào, shift_id NULL): ca + công chỉ chốt khi có lượt ra
+        //   (hoặc ca trưởng xác nhận) → hiện 'V', 0 công, không tính vắng. Lượt app không ca giữ như cũ (HC).
+        const chuaChot = dayAtts.filter(a => a.check_in_time && !a.shift_id && laLuotMayChamCong(a.check_in_device))
+        const validAtts = dayAtts.filter(a => a.check_in_time && !chuaChot.includes(a))
 
         // Record chính (hiển thị) — ưu tiên record có check_in
-        const att = validAtts[0] || dayAtts[0] || null
+        const att = validAtts[0] || chuaChot[0] || dayAtts[0] || null
         const shift = att ? (Array.isArray(att.shift) ? att.shift[0] : att.shift) : null
         const shiftCount = validAtts.length // Số ca thực tế
 
@@ -315,7 +340,7 @@ export const monthlyTimesheetService = {
         }
 
         // Nếu chỉ có 1 record không có check_in (VD: business_trip)
-        if (validAtts.length === 0 && att) {
+        if (validAtts.length === 0 && chuaChot.length === 0 && att) {
           const wu = (att.work_units != null && att.work_units >= 0) ? Number(att.work_units) : 1.0
           dayWU = wu
           dayWorkMins = att.working_minutes || 0
@@ -323,6 +348,7 @@ export const monthlyTimesheetService = {
 
         // Xác định symbol
         let symbol: DaySymbol = ''
+        let beforeDataStart = false
         const isBusinessTrip = att?.status === 'business_trip'
 
         // ★ Check attendance status 'leave' (tạo khi duyệt phép)
@@ -348,6 +374,9 @@ export const monthlyTimesheetService = {
           // Trễ/về sớm: chỉ tính 1 lần nếu bất kỳ ca nào trễ
           if (validAtts.some(a => a.status === 'late' || a.status === 'late_and_early' || a.late_minutes > 0)) totalLateDays++
           if (validAtts.some(a => a.status === 'early_leave' || a.status === 'late_and_early' || a.early_leave_minutes > 15)) totalEarlyDays++
+        } else if (chuaChot.length > 0) {
+          // ★ Máy chấm công: đã vào, chưa chốt ca → chưa tính công, cũng không tính vắng
+          symbol = 'V'
         } else if (isHoliday) {
           // ★ Ngày lễ + không đi làm → 'L' chỉ là NOTE đánh dấu ngày lễ, KHÔNG +1 công.
           // Quy tắc Huy Anh: lễ không tính công, người đi làm lễ → shift symbol + 1 công + nghỉ bù.
@@ -356,6 +385,10 @@ export const monthlyTimesheetService = {
           totalHolidayDays++
         } else if (isFuture) {
           symbol = '—'
+        } else if (batDau && dateStr < batDau) {
+          // ★ Trước ngày bộ phận bắt đầu chấm bằng máy: chưa có dữ liệu — để trống, KHÔNG tính vắng
+          symbol = ''
+          beforeDataStart = true
         } else {
           symbol = 'X'
           totalAbsentDays++
@@ -385,6 +418,8 @@ export const monthlyTimesheetService = {
           dayWorkUnits: Math.round(dayWU * 10) / 10,
           allShiftNames,
           allShiftWorkUnits,
+          beforeDataStart,
+          ghiChuMay: att && laLuotMayChamCong(att.check_in_device) ? (att.notes || null) : null,
         })
       }
 

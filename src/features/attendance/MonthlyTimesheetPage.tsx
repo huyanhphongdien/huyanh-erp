@@ -18,8 +18,9 @@ import {
 } from 'lucide-react'
 import { useAuthStore } from '../../stores/authStore'
 import { supabase } from '../../lib/supabase'
-import { monthlyTimesheetService } from '../../services/monthlyTimesheetService'
+import { monthlyTimesheetService, CHAM_MAY_BAT_DAU } from '../../services/monthlyTimesheetService'
 import type { DayDetail, EmployeeMonthlySummary } from '../../services/monthlyTimesheetService'
+import { fmtDate } from '../../utils/format'
 import { exportMonthlyTimesheetExcel, exportEmployeeMonthlyExcel } from '../../services/monthlyTimesheetExcel'
 import { AUTO_CHECKOUT_LABEL } from '../../services/attendanceService'
 import EditAttendanceModal from './EditAttendanceModal'
@@ -39,6 +40,8 @@ const SYMBOL_STYLES: Record<string, { bg: string; text: string; label: string }>
   '2ca':{ bg: 'bg-pink-100',    text: 'text-pink-700',    label: '2 ca' },
   'L':  { bg: 'bg-amber-200',   text: 'text-amber-800',   label: 'Nghỉ lễ' },
   'X':  { bg: 'bg-red-100',     text: 'text-red-600',     label: 'Vắng' },
+  // Máy chấm công: đã vào, chưa chốt ca (chờ lượt ra / ca trưởng xác nhận) — chưa tính công
+  'V':  { bg: 'bg-sky-50 border border-dashed border-sky-400', text: 'text-sky-700', label: 'Chưa chốt ca' },
   '—':  { bg: 'bg-gray-50',     text: 'text-gray-300',    label: '' },
   '':   { bg: '',               text: 'text-gray-200',    label: '' },
 }
@@ -66,7 +69,8 @@ const QLSX_HIDDEN_EMPLOYEE_CODES = new Set([
 ])
 
 // Bộ phận Sản xuất (HAP-SX, trực thuộc QLSX): công nhân chấm công bằng MÁY CHẤM CÔNG khuôn mặt,
-// không dùng app — migration hr_bo_phan_san_xuat_p1.sql. Khi dữ liệu máy đã nối vào ERP thì sửa câu ghi chú bên dưới.
+// không dùng app — migration hr_bo_phan_san_xuat_p1.sql. Ngày bắt đầu có dữ liệu máy: CHAM_MAY_BAT_DAU
+// (monthlyTimesheetService). Khi hết chạy thử thì sửa câu ghi chú bên dưới.
 const SX_DEPT_CODE = 'HAP-SX'
 
 // Symbol có nghĩa "đi làm" — dùng để check NV có làm việc thật vào ngày lễ không.
@@ -81,6 +85,14 @@ function formatTimeVN(iso: string | null): string {
   if (!iso) return ''
   const d = new Date(iso)
   return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })
+}
+
+/** Ô 'V' (máy chấm công, chưa chốt ca): nói rõ đang chờ gì. */
+function moTaChuaChotCa(day: DayDetail): string {
+  if (day.checkOut) return 'Máy chấm công: có lượt ra nhưng chưa xác định được ca — chờ ca trưởng xác nhận'
+  const vao = day.checkIn ? new Date(day.checkIn).getTime() : 0
+  if (vao && Date.now() - vao > 16 * 3600 * 1000) return 'Máy chấm công: thiếu lượt ra — chờ ca trưởng xác nhận'
+  return 'Máy chấm công: đã vào, chờ lượt ra mới chốt ca và tính công'
 }
 
 // ============================================================================
@@ -212,7 +224,8 @@ export default function MonthlyTimesheetPage() {
           </div>
           {isSxDept && (
             <p className="mt-2 text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
-              Bộ phận này chấm công bằng máy chấm công khuôn mặt, không dùng app. Dữ liệu từ máy đang chạy thử, chưa đưa vào bảng này.
+              Bộ phận này chấm công bằng máy chấm công khuôn mặt, không dùng app. Dữ liệu máy có từ ngày {fmtDate(CHAM_MAY_BAT_DAU[SX_DEPT_CODE])} (đang
+              chạy thử) — các ngày trước để trống, không tính vắng. Ô <strong>V</strong> = đã vào ca, chờ lượt ra mới chốt ca và tính công.
             </p>
           )}
         </div>
@@ -278,6 +291,7 @@ export default function MonthlyTimesheetPage() {
                           const tdBg = isWE ? 'bg-red-50' : (day.isHoliday ? 'bg-amber-50' : '')
                           return (
                             <td key={di} className={`px-0 py-1.5 text-center border-l border-gray-50 ${tdBg}`}
+                              title={day.beforeDataStart ? 'Chưa có dữ liệu — trước ngày bộ phận bắt đầu chấm bằng máy, không tính vắng' : undefined}
                               onMouseEnter={e => hasDetail && showTooltip(day, e)} onMouseLeave={() => setTooltipData(null)}
                               onClick={() => { setTooltipData(null); setEditModal({ day, employeeId: emp.employeeId, employeeName: emp.fullName }) }}
                               style={{ cursor: 'pointer' }}>
@@ -334,7 +348,7 @@ export default function MonthlyTimesheetPage() {
       {liveSelectedEmp && (() => {
         const emp = liveSelectedEmp
         // Count by symbol category for stats
-        let statHC = 0, statShift = 0, statCT = 0, statP = 0, statL = 0, statWorkedHoliday = 0, statX = 0
+        let statHC = 0, statShift = 0, statCT = 0, statP = 0, statL = 0, statWorkedHoliday = 0, statX = 0, statV = 0
         emp.days.forEach(d => {
           if (d.symbol === 'HC') statHC++
           else if (['S', 'C2', 'Đ', '2ca'].includes(d.symbol)) statShift++
@@ -342,6 +356,7 @@ export default function MonthlyTimesheetPage() {
           else if (d.symbol === 'P') statP++
           else if (d.symbol === 'L') statL++
           else if (d.symbol === 'X') statX++
+          else if (d.symbol === 'V') statV++
           // Ngày lễ NV đi làm thật (có shift symbol) — cộng riêng để admin biết bao nhiêu ngày phải duyệt nghỉ bù.
           // Lễ rơi CN + NV không đi làm → symbol='X', KHÔNG count vào đây.
           if (d.isHoliday && WORKING_SYMBOLS.has(d.symbol)) statWorkedHoliday++
@@ -403,6 +418,9 @@ export default function MonthlyTimesheetPage() {
                         <td className="text-right font-semibold text-amber-700">{statWorkedHoliday}</td>
                       </tr>
                     )}
+                    {statV > 0 && (
+                      <tr className="border-b border-gray-100"><td className="py-1.5 text-gray-600">Chưa chốt ca (máy chấm công)</td><td className="text-right font-semibold text-sky-700">{statV}</td></tr>
+                    )}
                     <tr><td className="py-1.5 text-gray-600">Vắng</td><td className="text-right font-semibold text-red-600">{statX}</td></tr>
                   </tbody>
                 </table>
@@ -428,6 +446,7 @@ export default function MonthlyTimesheetPage() {
                           {day.checkIn ? `${formatTimeVN(day.checkIn)}→${formatTimeVN(day.checkOut) || '...'}` :
                             day.isBusinessTrip ? 'Công tác' :
                             day.isLeave ? 'Nghỉ phép' :
+                            day.beforeDataStart ? 'Chưa có dữ liệu' :
                             day.symbol === 'X' ? 'Vắng' : ''}
                         </span>
                         {day.dayWorkUnits > 0 && <span className="text-[11px] font-semibold text-emerald-700 flex-shrink-0">{day.dayWorkUnits}c</span>}
@@ -478,6 +497,10 @@ export default function MonthlyTimesheetPage() {
           {tooltipData.day.overtimeMinutes > 0 && <div className="text-red-600">Tăng ca: {Math.round(tooltipData.day.overtimeMinutes / 60 * 10) / 10}h</div>}
           {tooltipData.day.isBusinessTrip && <div className="text-sky-600 font-medium">Công tác</div>}
           {tooltipData.day.isLeave && <div className="text-orange-600">Nghỉ phép</div>}
+          {tooltipData.day.symbol === 'V' && (
+            <div className="text-sky-700 font-medium bg-sky-50 px-2 py-0.5 rounded text-[11px] mt-1">{moTaChuaChotCa(tooltipData.day)}</div>
+          )}
+          {tooltipData.day.ghiChuMay && <div className="text-gray-500 text-[11px] mt-1 whitespace-pre-line">{tooltipData.day.ghiChuMay}</div>}
           {tooltipData.day.autoCheckout && <div className="text-gray-400 text-[10px]">{AUTO_CHECKOUT_LABEL}</div>}
         </div>
       )}

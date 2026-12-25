@@ -6,13 +6,15 @@
 // máy tính bỏ qua. Trang này để HCNS/BGĐ theo dõi luật chạy thế nào ở từng điểm
 // (Phong Điền, Tân Lâm, Lào): ai chấm ở đâu, bằng thiết bị gì, ai bị chặn và vì sao.
 // Nguồn: attendance (lượt thành công) + attendance_gps_rejections (lượt bị chặn).
+// 25/12/2026: lượt MÁY CHẤM CÔNG khuôn mặt (check_in_device 'mcc|…', máy tính nhà máy nạp) ghi
+// toạ độ CỐ ĐỊNH của nhà máy đặt máy + is_gps_verified = true (owner chốt) → loại thiết bị riêng.
 // ============================================================================
 
 import React, { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   MapPin, Smartphone, Monitor, Tablet, ShieldCheck, ShieldOff, RefreshCw,
-  ExternalLink, Loader2, AlertTriangle, HelpCircle,
+  ExternalLink, Loader2, AlertTriangle, HelpCircle, ScanFace,
 } from 'lucide-react'
 import { useAuthStore } from '../../stores/authStore'
 import { supabase } from '../../lib/supabase'
@@ -61,7 +63,7 @@ interface RejectionRow {
   employee: EmpLite | null
 }
 
-type DeviceKind = 'mobile' | 'tablet' | 'desktop' | 'unknown'
+type DeviceKind = 'mobile' | 'tablet' | 'desktop' | 'mcc' | 'unknown'
 
 // ============================================================================
 // HELPERS
@@ -88,20 +90,21 @@ function fmtTime(iso: string | null): string {
   return fmtDateTime(iso)
 }
 
-/** "<loại>|<userAgent>" → loại. Dòng trước 16/09/2026 không có device → unknown. */
+/** "<loại>|<userAgent>" → loại ('mcc|<máy>' = máy chấm công). Dòng trước 16/09/2026 không có device → unknown. */
 function deviceKind(device: string | null): DeviceKind {
   const k = (device || '').split('|')[0]
-  return k === 'mobile' || k === 'tablet' || k === 'desktop' ? k : 'unknown'
+  return k === 'mobile' || k === 'tablet' || k === 'desktop' || k === 'mcc' ? k : 'unknown'
 }
 
 const DEVICE_LABEL: Record<DeviceKind, string> = {
-  mobile: 'Điện thoại', tablet: 'Tablet', desktop: 'Máy tính', unknown: 'Chưa rõ (bản cũ)',
+  mobile: 'Điện thoại', tablet: 'Tablet', desktop: 'Máy tính', mcc: 'Máy chấm công', unknown: 'Chưa rõ (bản cũ)',
 }
 
 function DeviceIcon({ kind, size = 14 }: { kind: DeviceKind; size?: number }) {
   if (kind === 'mobile') return <Smartphone size={size} />
   if (kind === 'tablet') return <Tablet size={size} />
   if (kind === 'desktop') return <Monitor size={size} />
+  if (kind === 'mcc') return <ScanFace size={size} />
   return <HelpCircle size={size} />
 }
 
@@ -317,7 +320,7 @@ export default function GpsMonitorPage() {
   // ── Tổng hợp theo điểm ──
   const summary = useMemo(() => {
     const names = [...locations.map(l => l.name), 'Ngoài mọi điểm', 'Không có toạ độ']
-    const init = () => ({ total: 0, mobile: 0, tablet: 0, desktop: 0, unknown: 0, verified: 0, people: new Set<string>() })
+    const init = () => ({ total: 0, mobile: 0, tablet: 0, desktop: 0, mcc: 0, unknown: 0, verified: 0, people: new Set<string>() })
     const m = new Map<string, ReturnType<typeof init>>()
     names.forEach(n => m.set(n, init()))
     for (const c of classified) {
@@ -470,6 +473,7 @@ export default function GpsMonitorPage() {
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gray-100 text-gray-700"><Smartphone size={12} /> {s.mobile}</span>
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gray-100 text-gray-700"><Tablet size={12} /> {s.tablet}</span>
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gray-100 text-gray-700"><Monitor size={12} /> {s.desktop}</span>
+                  {s.mcc > 0 && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gray-100 text-gray-700" title="Máy chấm công"><ScanFace size={12} /> {s.mcc}</span>}
                   {s.unknown > 0 && <span className="px-2 py-0.5 rounded-full bg-gray-50 text-gray-400">bản cũ {s.unknown}</span>}
                   <span className="ml-auto inline-flex items-center gap-1 text-emerald-700 font-medium"><ShieldCheck size={12} /> {s.verified} ({pct}%)</span>
                 </div>
@@ -488,6 +492,7 @@ export default function GpsMonitorPage() {
                 <th className="text-right px-3 py-2"><span className="inline-flex items-center gap-1"><Smartphone size={13} /> Điện thoại</span></th>
                 <th className="text-right px-3 py-2"><span className="inline-flex items-center gap-1"><Tablet size={13} /> Tablet</span></th>
                 <th className="text-right px-3 py-2"><span className="inline-flex items-center gap-1"><Monitor size={13} /> Máy tính</span></th>
+                <th className="text-right px-3 py-2"><span className="inline-flex items-center gap-1"><ScanFace size={13} /> Máy chấm công</span></th>
                 <th className="text-right px-3 py-2">Bản cũ</th>
                 <th className="text-right px-4 py-2"><span className="inline-flex items-center gap-1"><ShieldCheck size={13} /> GPS xác minh</span></th>
               </tr>
@@ -510,6 +515,7 @@ export default function GpsMonitorPage() {
                     <td className="px-3 py-2 text-right tabular-nums">{s.mobile}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{s.tablet}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{s.desktop}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{s.mcc}</td>
                     <td className="px-3 py-2 text-right tabular-nums text-gray-400">{s.unknown}</td>
                     <td className="px-4 py-2 text-right tabular-nums">
                       {s.verified}
@@ -525,6 +531,7 @@ export default function GpsMonitorPage() {
         <div className="px-4 py-2 text-xs text-gray-500 border-t border-gray-100">
           Bấm vào một dòng để lọc hai bảng dưới. "Bản cũ" = lượt chấm bằng bản app trước 16/09 (chưa ghi loại thiết bị).
           "Ngoài mọi điểm" chỉ còn có thể là máy tính — điện thoại đã bị chặn từ 16/09.
+          "Máy chấm công" = lượt quẹt khuôn mặt tại nhà máy, ghi sẵn toạ độ nhà máy đặt máy.
         </div>
       </div>
 

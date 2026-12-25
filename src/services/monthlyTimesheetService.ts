@@ -80,6 +80,8 @@ export interface EmployeeMonthlySummary {
   employeeCode: string
   fullName: string
   departmentName: string
+  /** Kíp (shift_teams) người này thuộc trong tháng — vd 2 kíp ngày/đêm của Bộ phận Sản xuất. null = chưa xếp kíp. */
+  kip: { id: string; code: string; name: string; sortOrder: number } | null
   days: DayDetail[]         // 28-31 phần tử
   // Tổng hợp
   totalWorkDays: number     // Số ngày đi làm (count)
@@ -262,6 +264,27 @@ export const monthlyTimesheetService = {
       // Table might not exist yet
     }
 
+    // ③b Kíp của từng NV trong tháng (shift_team_members có hiệu lực giao với tháng; nhiều dòng → lấy dòng mới nhất).
+    //     Chỉ để lọc / ghi tên kíp — lỗi thì bảng công vẫn hiện bình thường, chỉ không có kíp.
+    const kipTheoNV = new Map<string, { id: string; code: string; name: string; sortOrder: number; tu: string }>()
+    try {
+      const { data: kipRows } = await supabase
+        .from('shift_team_members')
+        .select('employee_id, effective_from, team:shift_teams!shift_team_members_team_id_fkey(id, code, name, sort_order, is_active)')
+        .in('employee_id', empIds)
+        .lte('effective_from', endDate)
+        .or(`effective_to.is.null,effective_to.gte.${startDate}`)
+      for (const r of (kipRows || []) as any[]) {
+        const t = Array.isArray(r.team) ? r.team[0] : r.team
+        if (!t || t.is_active === false) continue
+        const cu = kipTheoNV.get(r.employee_id)
+        if (cu && cu.tu >= r.effective_from) continue
+        kipTheoNV.set(r.employee_id, { id: t.id, code: t.code, name: t.name, sortOrder: t.sort_order ?? 0, tu: r.effective_from })
+      }
+    } catch {
+      // bảng kíp lỗi → bỏ qua
+    }
+
     // ④ Build data cho từng NV
     const result: EmployeeMonthlySummary[] = []
 
@@ -303,10 +326,13 @@ export const monthlyTimesheetService = {
         // Tìm attendance records cho ngày này
         // ★ Hỗ trợ multi-shift: NV có thể đi 2 ca/ngày (VD: Ca 1 + Ca 3 = 2.0 công)
         const dayAtts = empAttendances.filter(a => a.date === dateStr)
-        // ★ Lượt máy chấm công CHƯA chốt ca (đã vào, shift_id NULL): ca + công chỉ chốt khi có lượt ra
-        //   (hoặc ca trưởng xác nhận) → hiện 'V', 0 công, không tính vắng. Lượt app không ca giữ như cũ (HC).
-        const chuaChot = dayAtts.filter(a => a.check_in_time && !a.shift_id && laLuotMayChamCong(a.check_in_device))
-        const validAtts = dayAtts.filter(a => a.check_in_time && !chuaChot.includes(a))
+        // ★ Lượt máy chấm công CHƯA chốt ca (shift_id NULL): đã vào chờ lượt ra, hoặc chỉ có lượt ra (thiếu lượt vào)
+        //   chờ ca trưởng xác nhận → hiện 'V', 0 công, không tính vắng. Lượt app không ca giữ như cũ (HC).
+        const laMay = (a: any) => laLuotMayChamCong(a.check_in_device)
+        const chuaChot = dayAtts.filter(a => (a.check_in_time || a.check_out_time) && !a.shift_id && laMay(a))
+        // Dòng máy đã có ca mà thiếu giờ vào (ca trưởng xác nhận ca theo lịch kíp) vẫn là một ca đi làm
+        const validAtts = dayAtts.filter(a =>
+          (a.check_in_time || (laMay(a) && a.shift_id && a.check_out_time)) && !chuaChot.includes(a))
 
         // Record chính (hiển thị) — ưu tiên record có check_in
         const att = validAtts[0] || chuaChot[0] || dayAtts[0] || null
@@ -461,11 +487,13 @@ export const monthlyTimesheetService = {
         recalcCong += dayCong
       }
 
+      const kip = kipTheoNV.get(emp.id)
       result.push({
         employeeId: emp.id,
         employeeCode: emp.code,
         fullName: emp.full_name,
         departmentName: dept?.name || '',
+        kip: kip ? { id: kip.id, code: kip.code, name: kip.name, sortOrder: kip.sortOrder } : null,
         days,
         totalWorkDays: recalcWorkDays,
         totalCong: Math.round(recalcCong * 10) / 10,

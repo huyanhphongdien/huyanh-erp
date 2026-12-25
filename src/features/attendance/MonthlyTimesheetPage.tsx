@@ -14,6 +14,7 @@ import {
   Building2,
   Loader2,
   Eye,
+  Users,
   X,
 } from 'lucide-react'
 import { useAuthStore } from '../../stores/authStore'
@@ -72,6 +73,7 @@ const QLSX_HIDDEN_EMPLOYEE_CODES = new Set([
 // không dùng app — migration hr_bo_phan_san_xuat_p1.sql. Ngày bắt đầu có dữ liệu máy: CHAM_MAY_BAT_DAU
 // (monthlyTimesheetService). Khi hết chạy thử thì sửa câu ghi chú bên dưới.
 const SX_DEPT_CODE = 'HAP-SX'
+const KIP_CHUA_XEP = '__chua_xep__'
 
 // Symbol có nghĩa "đi làm" — dùng để check NV có làm việc thật vào ngày lễ không.
 // Loại trừ L/P/X/—/'': nghỉ lễ / phép / vắng / chưa tới / trống.
@@ -89,6 +91,7 @@ function formatTimeVN(iso: string | null): string {
 
 /** Ô 'V' (máy chấm công, chưa chốt ca): nói rõ đang chờ gì. */
 function moTaChuaChotCa(day: DayDetail): string {
+  if (day.checkOut && !day.checkIn) return 'Máy chấm công: có lượt ra nhưng thiếu lượt vào — chờ ca trưởng xác nhận'
   if (day.checkOut) return 'Máy chấm công: có lượt ra nhưng chưa xác định được ca — chờ ca trưởng xác nhận'
   const vao = day.checkIn ? new Date(day.checkIn).getTime() : 0
   if (vao && Date.now() - vao > 16 * 3600 * 1000) return 'Máy chấm công: thiếu lượt ra — chờ ca trưởng xác nhận'
@@ -108,6 +111,9 @@ export default function MonthlyTimesheetPage() {
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth() + 1)
   const [selectedYear, setSelectedYear] = useState(now.getFullYear())
   const [selectedDept, setSelectedDept] = useState<string>('all')
+  // Lọc theo kíp (shift_teams) — chỉ hiện với bộ phận chấm bằng máy (Bộ phận Sản xuất: 2 kíp ngày/đêm).
+  // 'all' = mọi kíp, KIP_CHUA_XEP = người chưa thuộc kíp nào, còn lại = id kíp.
+  const [selectedKip, setSelectedKip] = useState<string>('all')
   const [selectedEmployee, setSelectedEmployee] = useState<EmployeeMonthlySummary | null>(null)
   const [tooltipData, setTooltipData] = useState<{ day: DayDetail; x: number; y: number } | null>(null)
   const [editModal, setEditModal] = useState<{ day: DayDetail; employeeId: string; employeeName: string } | null>(null)
@@ -131,18 +137,38 @@ export default function MonthlyTimesheetPage() {
 
   const daysInMonth = timesheet?.daysInMonth || new Date(selectedYear, selectedMonth, 0).getDate()
 
+  // Các kíp có trong bộ phận đang xem (đếm số người) — chỉ bộ phận chấm bằng máy mới có ô lọc kíp
+  const kipOptions = useMemo(() => {
+    if (!timesheet || !isSxDept) return []
+    const m = new Map<string, { id: string; name: string; sortOrder: number; count: number }>()
+    let chuaXep = 0
+    for (const e of timesheet.employees) {
+      if (!e.kip) { chuaXep++; continue }
+      const o = m.get(e.kip.id) || { id: e.kip.id, name: e.kip.name, sortOrder: e.kip.sortOrder, count: 0 }
+      o.count++
+      m.set(e.kip.id, o)
+    }
+    if (m.size === 0) return []
+    const ds = [...m.values()].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'vi'))
+    return chuaXep ? [...ds, { id: KIP_CHUA_XEP, name: 'Chưa xếp kíp', sortOrder: 999, count: chuaXep }] : ds
+  }, [timesheet, isSxDept])
+  const kipDangLoc = selectedKip !== 'all' ? kipOptions.find(k => k.id === selectedKip) : undefined
+
   // Filter ẩn các NV không chấm công của phòng QLSX (xem const QLSX_HIDDEN_EMPLOYEE_CODES)
   // Khi user chọn "Phòng QLSX" → bỏ những người trong danh sách ẩn. Các phòng khác giữ nguyên.
+  // Bộ phận chấm bằng máy + đang lọc kíp → chỉ người thuộc kíp đó (Excel xuất đúng phần đang xem, tên kíp vào tiêu đề).
   const displayedTimesheet = useMemo(() => {
     if (!timesheet) return null
+    let employees = timesheet.employees
     if (selectedDept === QLSX_DEPT_ID) {
-      return {
-        ...timesheet,
-        employees: timesheet.employees.filter(e => !QLSX_HIDDEN_EMPLOYEE_CODES.has(e.employeeCode)),
-      }
+      employees = employees.filter(e => !QLSX_HIDDEN_EMPLOYEE_CODES.has(e.employeeCode))
     }
-    return timesheet
-  }, [timesheet, selectedDept])
+    if (kipDangLoc) {
+      employees = employees.filter(e => (kipDangLoc.id === KIP_CHUA_XEP ? !e.kip : e.kip?.id === kipDangLoc.id))
+      return { ...timesheet, departmentName: `${timesheet.departmentName} - ${kipDangLoc.name}`, employees }
+    }
+    return employees === timesheet.employees ? timesheet : { ...timesheet, employees }
+  }, [timesheet, selectedDept, kipDangLoc])
 
   const dayHeaders = useMemo(() => {
     const h: { day: number; weekday: string; isWeekend: boolean }[] = []
@@ -174,7 +200,7 @@ export default function MonthlyTimesheetPage() {
   }
 
   const showTooltip = (day: DayDetail, e: React.MouseEvent) => {
-    if (!day.checkIn && !day.isLeave && !day.isBusinessTrip && day.symbol !== 'X') return
+    if (!day.checkIn && !day.checkOut && !day.isLeave && !day.isBusinessTrip && day.symbol !== 'X') return
     const rect = (e.target as HTMLElement).getBoundingClientRect()
     setTooltipData({ day, x: Math.min(rect.left, window.innerWidth - 260), y: rect.bottom + 4 })
   }
@@ -210,12 +236,23 @@ export default function MonthlyTimesheetPage() {
             </div>
             <div className="flex items-center gap-1.5">
               <Building2 size={14} className="text-gray-400" />
-              <select value={selectedDept} onChange={e => { setSelectedDept(e.target.value); setSelectedEmployee(null) }}
+              <select value={selectedDept} onChange={e => { setSelectedDept(e.target.value); setSelectedKip('all'); setSelectedEmployee(null) }}
                 className="text-[13px] border border-gray-300 rounded-lg px-2 py-1.5 bg-white focus:ring-1 focus:ring-[#1B4D3E]">
                 <option value="all">Tất cả phòng ban</option>
                 {(departments || []).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
               </select>
             </div>
+            {kipOptions.length > 0 && (
+              <div className="flex items-center gap-1.5">
+                <Users size={14} className="text-gray-400" />
+                <select value={kipDangLoc ? selectedKip : 'all'} onChange={e => { setSelectedKip(e.target.value); setSelectedEmployee(null) }}
+                  aria-label="Lọc theo kíp"
+                  className="text-[13px] border border-gray-300 rounded-lg px-2 py-1.5 bg-white focus:ring-1 focus:ring-[#1B4D3E]">
+                  <option value="all">Tất cả kíp ({timesheet?.employees.length ?? 0})</option>
+                  {kipOptions.map(k => <option key={k.id} value={k.id}>{k.name} ({k.count})</option>)}
+                </select>
+              </div>
+            )}
             <div className="flex items-center gap-2 text-[11px] ml-auto flex-wrap">
               {Object.entries(SYMBOL_STYLES).filter(([k]) => k && k !== '—' && k !== '').map(([sym, s]) => (
                 <span key={sym} className={`px-1.5 py-0.5 rounded ${s.bg} ${s.text} font-bold`}>{sym}={s.label}</span>
@@ -225,7 +262,8 @@ export default function MonthlyTimesheetPage() {
           {isSxDept && (
             <p className="mt-2 text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
               Bộ phận này chấm công bằng máy chấm công khuôn mặt, không dùng app. Dữ liệu máy có từ ngày {fmtDate(CHAM_MAY_BAT_DAU[SX_DEPT_CODE])} (đang
-              chạy thử) — các ngày trước để trống, không tính vắng. Ô <strong>V</strong> = đã vào ca, chờ lượt ra mới chốt ca và tính công.
+              chạy thử) — các ngày trước để trống, không tính vắng. Ô <strong>V</strong> = đã vào ca, chờ lượt ra mới chốt ca và tính công
+              (hoặc có lượt ra mà thiếu lượt vào — chờ ca trưởng xác nhận).
             </p>
           )}
         </div>
@@ -278,12 +316,14 @@ export default function MonthlyTimesheetPage() {
                         <td style={{ position: 'sticky', left: COL_NAME_LEFT, zIndex: 5, width: COL_NAME, minWidth: COL_NAME, backgroundColor: bg, boxShadow: '2px 0 4px rgba(0,0,0,0.06)' }}
                           className="px-2 py-1.5 border-r border-gray-200">
                           <div className="font-medium text-gray-800 truncate" style={{ maxWidth: COL_NAME - 20 }} title={emp.fullName}>{emp.fullName}</div>
-                          <div className="text-[10px] text-gray-400">{emp.employeeCode}</div>
+                          <div className="text-[10px] text-gray-400 truncate" style={{ maxWidth: COL_NAME - 20 }}>
+                            {emp.employeeCode}{kipOptions.length > 0 && emp.kip ? ` · ${emp.kip.name}` : ''}
+                          </div>
                         </td>
                         {emp.days.map((day, di) => {
                           const isWE = dayHeaders[di]?.isWeekend
                           const s = SYMBOL_STYLES[day.symbol] || SYMBOL_STYLES['']
-                          const hasDetail = day.checkIn || day.isLeave || day.isBusinessTrip || day.isHoliday || day.symbol === 'X'
+                          const hasDetail = day.checkIn || day.checkOut || day.isLeave || day.isBusinessTrip || day.isHoliday || day.symbol === 'X'
                           // Ngày lễ NV đi làm (có shift symbol thực) → ring vàng để nhận diện sẽ được nghỉ bù.
                           // CN-lễ + NV không đi làm → symbol='X' nhưng KHÔNG phải worked → không ring vàng.
                           const workedHoliday = day.isHoliday && WORKING_SYMBOLS.has(day.symbol)
@@ -444,6 +484,7 @@ export default function MonthlyTimesheetPage() {
                         <div className={`w-7 h-5 rounded flex items-center justify-center text-[10px] font-bold flex-shrink-0 ${style.bg} ${style.text}`}>{day.symbol}</div>
                         <span className="text-[11px] text-gray-600 flex-1 truncate">
                           {day.checkIn ? `${formatTimeVN(day.checkIn)}→${formatTimeVN(day.checkOut) || '...'}` :
+                            day.checkOut ? `?→${formatTimeVN(day.checkOut)} (thiếu lượt vào)` :
                             day.isBusinessTrip ? 'Công tác' :
                             day.isLeave ? 'Nghỉ phép' :
                             day.beforeDataStart ? 'Chưa có dữ liệu' :
@@ -488,8 +529,10 @@ export default function MonthlyTimesheetPage() {
           )}
           {tooltipData.day.shiftName && <div className="text-gray-500">Ca: {tooltipData.day.shiftName}</div>}
           {tooltipData.day.shiftCount >= 2 && <div className="text-amber-600 font-medium">{tooltipData.day.shiftCount} ca — {tooltipData.day.dayWorkUnits} công</div>}
-          {tooltipData.day.checkIn && (
+          {tooltipData.day.checkIn ? (
             <div className="text-gray-600">Vào: {formatTimeVN(tooltipData.day.checkIn)}{tooltipData.day.checkOut && ` → Ra: ${formatTimeVN(tooltipData.day.checkOut)}`}</div>
+          ) : tooltipData.day.checkOut && (
+            <div className="text-gray-600">Ra: {formatTimeVN(tooltipData.day.checkOut)} (không có lượt vào)</div>
           )}
           {tooltipData.day.workingMinutes > 0 && <div className="text-blue-600">Giờ làm: {Math.round(tooltipData.day.workingMinutes / 60 * 10) / 10}h</div>}
           {tooltipData.day.lateMinutes > 0 && <div className="text-amber-600">Trễ: {tooltipData.day.lateMinutes} phút</div>}

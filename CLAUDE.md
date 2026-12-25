@@ -399,6 +399,24 @@ không bắt buộc CCCD, in phiếu nhiệt 80mm. Xem [docs/CAN_MU_LE_KE_HOACH.
   Theo dõi ở **`/attendance/gps-monitor`** (menu Chấm công → Giám sát GPS, managerOnly): theo điểm × thiết bị × xác minh,
   danh sách bị chặn, lượt thành công chưa xác minh (máy tính ở xa) — có link bản đồ.
 
+## Chấm công — máy chấm công khuôn mặt + xác nhận ca kíp (owner chốt 25/12/2026)
+- Chỉ **Bộ phận Sản xuất (HAP-SX)** chấm bằng máy khuôn mặt (công nhân không dùng app). Bộ nạp máy chấm công chạy tại nhà máy
+  (KHÔNG nằm trong repo) đọc lượt quẹt → ghi `attendance` với `check_in_device` bắt đầu bằng `mcc|`; mốc bắt đầu
+  `CHAM_MAY_BAT_DAU` (`monthlyTimesheetService`). Máy không biết vào hay ra: **lượt VÀO = đang làm (0 công), ca chỉ chốt khi có
+  lượt RA**; phiên thiếu lượt vào = chờ xác nhận.
+- **KHÔNG phân ca trước.** Hai kíp (`shift_teams` của HAP-SX) đổi ca không cố định, cả kíp đổi cùng lúc → hệ thống SUY ca của
+  cả kíp theo ngày (`src/lib/suyCaKip.ts`; xếp ca từng người `src/lib/xepCaMayChamCong.ts`; cả kíp nghỉ ≥ 4 giờ giữa hai ca),
+  người được cấp quyền XÁC NHẬN trong ngày hoặc hôm sau ở **`/attendance/crew-shifts`** (`CrewShiftConfirmPage`, menu Chấm công →
+  Xác nhận ca kíp, cờ `caKipOnly`). Ca đã xác nhận = mốc cho lần suy sau + là ca bộ nạp dùng để chốt công cả kíp ở lần nạp kế tiếp.
+- Bảng `shift_team_days` (1 dòng = kíp × ngày; `suggested_*` do bộ nạp ghi, `confirmed_*` do người xác nhận ghi) + nhật ký
+  `shift_team_day_log` + `shift_confirmers` (ai được xác nhận; admin luôn được). RLS đóng hết, chỉ đi qua hàm security definer
+  `fn_ca_kip_me/bang/xac_nhan/bo_xac_nhan/nhat_ky` — quyền + luật (không xác nhận ngày tương lai, ca phải thuộc bộ phận) nằm ở DB,
+  client chỉ hiện (`caKipService.ts`, `useCaKipMe`). Thêm/bớt người xác nhận = INSERT/DELETE `shift_confirmers` (chưa có màn).
+- Ô lưới + bảng thành viên đếm **dòng công trên ERP**; số "người có phiên" trong gợi ý đếm trên **máy** — lệch khi lượt quẹt chưa
+  được ghi vào ERP (trang báo riêng dòng này). Test: `node --experimental-strip-types src/lib/__tests__/suyCaKip.test.ts`.
+- HAP-SX có 6 ca (Ca 1/2/3 ngắn, Ca ngày/đêm dài, HC Sản xuất) — KHÔNG có HC Văn phòng (`hr_bo_phan_san_xuat_p2_bo_ca_hc_van_phong.sql`).
+  Migration `hr_ca_kip_p1_xac_nhan_ca.sql`. Cả hai đã áp 25/12/2026.
+
 ## Git
 - Single branch: `main`
 - Push = auto-deploy to Vercel (huyanhrubber.vn)

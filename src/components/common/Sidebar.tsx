@@ -28,6 +28,7 @@ import { useTabStore } from '../../stores/tabStore';
 import { useRawRole } from '../../hooks/useRawRole';
 import { usePatrolMe } from '../../hooks/usePatrolMe';
 import { useLoMe } from '../../hooks/useLoMe';
+import { useCaKipMe } from '../../hooks/useCaKipMe';
 import { useUnreadNotificationCount } from '../../hooks/useUnreadNotificationCount';
 import { NotificationBadge } from '../NotificationBadge';
 import { palette } from '../../theme/palette';
@@ -104,6 +105,7 @@ import {
   Gift,
   IdCard,
   Flame,
+  CalendarCheck,
 } from 'lucide-react';
 
 // ============================================================
@@ -132,6 +134,7 @@ interface MenuItem {
   hrOnly?: boolean;           // NHÂN SỰ: Admin / BGĐ / Hành chính - Tổng hợp (HCNS) — xem isHR
   patrolOnly?: boolean;       // Tuần tra bảo vệ: Ban Giám đốc / phòng HC-TH / minhld — luật ở DB (usePatrolMe)
   loOnly?: boolean;           // Giám sát lò đốt: Ban Giám đốc / minhld — luật ở DB (useLoMe → fn_lo_is_viewer)
+  caKipOnly?: boolean;        // Xác nhận ca kíp: minhld + người được cấp — luật ở DB (useCaKipMe → fn_ca_kip_duoc_xac_nhan)
   requirePurchaseAccess?: boolean;
   requireB2BPurchaser?: boolean;
   approvalLevel?: boolean;
@@ -202,6 +205,7 @@ const getMenuGroups = (
       { path: '/attendance/qr-checkin', label: 'Chấm công QR', icon: <ScanLine size={18} /> },
       { path: '/attendance', label: 'Bảng chấm công', icon: <Clock size={18} /> },
       { path: '/attendance/monthly', label: 'Chấm công tháng', icon: <Calendar size={18} />, managerOnly: true },
+      { path: '/attendance/crew-shifts', label: 'Xác nhận ca kíp', icon: <CalendarCheck size={18} />, caKipOnly: true },
       { path: '/attendance/gps-monitor', label: 'Giám sát GPS', icon: <MapPin size={18} />, managerOnly: true },
       { path: '/operations/coverage', label: 'Quân số ca trực', icon: <Activity size={18} />, managerOnly: true },
       { path: '/shifts', label: 'Quản lý ca', icon: <Timer size={18} />, executiveOnly: true },
@@ -680,6 +684,7 @@ export function Sidebar() {
   const rawRole = useRawRole();   // kho NVL: BGĐ / thủ kho / QC — hỏi DB qua fn_nvl_quyen (GĐ0)
   const canSeePatrol = !!usePatrolMe().data?.is_manager;
   const canSeeLo = !!useLoMe().data?.viewer;
+  const canSeeCaKip = !!useCaKipMe().data?.xac_nhan;
   
   const [pendingOTCount, setPendingOTCount] = useState(0);
   const [pendingLeaveCount, setPendingLeaveCount] = useState(0);
@@ -888,6 +893,7 @@ export function Sidebar() {
   const isItemVisible = (item: MenuItem): boolean => {
     if (item.patrolOnly) return canSeePatrol;   // đứng TRƯỚC isAdmin: admin khác cũng không thấy nếu DB không cho
     if (item.loOnly) return canSeeLo;
+    if (item.caKipOnly) return canSeeCaKip;
     if (isAdmin) return true;
     if (item.adminOnly) return false;   // chỉ Admin (đã return true ở trên)
     if (item.managerOnly && !isManager) return false;

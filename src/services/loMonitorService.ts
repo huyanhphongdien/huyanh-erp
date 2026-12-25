@@ -23,6 +23,27 @@ export interface LoTag {
 }
 export interface LoQuat { id: string; nhan: string; chac: boolean }
 export interface LoDevice { ten: string; ok: boolean; lastOk: string | null; error: string | null }
+
+/** Địa chỉ IPv4 (kèm cổng nếu có) — trang ERP nằm trên Internet nên KHÔNG được in địa chỉ mạng nội bộ nhà máy. */
+const IP_RE = /\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g
+
+/**
+ * Lỗi thô máy đọc gửi lên (vd "connect ECONNREFUSED <địa chỉ>:502", "quá thời gian kết nối") → câu tiếng Việt cho người xem.
+ * Không bao giờ trả về địa chỉ IP / cổng / tên biến cấu hình. Dùng chung cho PLC lò và đồng hồ điện nên không gọi tên thiết bị.
+ */
+export function loiThietBi(raw: string | null | undefined): string {
+  if (!raw) return 'không rõ nguyên nhân'
+  const s = raw.toLowerCase()
+  if (s.includes('econnrefused')) return 'thiết bị từ chối kết nối (cổng đọc số đang đóng, hoặc địa chỉ của thiết bị đang bị máy khác chiếm)'
+  if (s.includes('etimedout') || s.includes('quá thời gian')) return 'thiết bị không phản hồi (mất mạng, mất nguồn tủ điện hoặc lỏng dây mạng)'
+  if (s.includes('ehostunreach') || s.includes('enetunreach') || s.includes('enotfound')) return 'không tới được mạng của thiết bị'
+  if (s.includes('econnreset') || s.includes('epipe') || s.includes('mất kết nối') || s.includes('đã đóng kết nối')) return 'kết nối bị ngắt giữa chừng'
+  if (s.includes('không trả lời')) return 'thiết bị không trả lời lệnh đọc'
+  if (s.includes('chưa khai địa chỉ')) return 'máy đọc chưa được khai địa chỉ thiết bị'
+  if (s.includes('khung trả lời hỏng') || s.includes('lệch mã')) return 'dữ liệu trả về bị lỗi'
+  const sach = raw.replace(IP_RE, '').replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').replace(/[\s:,-]+$/, '').trim()
+  return sach || 'không rõ nguyên nhân'
+}
 export interface LoLive {
   site: string
   ten: string | null

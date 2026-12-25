@@ -14,8 +14,8 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RTooltip, Resp
 import { useIsPhone } from '../../hooks/useIsPhone'
 import PageState from '../../components/common/PageState'
 import { useLoMe } from '../../hooks/useLoMe'
-import { loMonitorService, LO_STALE_SEC, type LoLive, type LoQuat, type LoTag } from '../../services/loMonitorService'
-import { fmtNum } from '../../utils/format'
+import { loMonitorService, loiThietBi, LO_STALE_SEC, type LoLive, type LoQuat, type LoTag } from '../../services/loMonitorService'
+import { fmtDateTime, fmtNum } from '../../utils/format'
 import { palette } from '../../theme/palette'
 import './loMonitor.css'
 
@@ -126,7 +126,8 @@ export default function LoMonitorPage() {
               )}
               {!stale && d.devices.plc && !d.devices.plc.ok && (
                 <div className="lom-banner warn" role="alert">
-                  <b>Máy đọc vẫn chạy nhưng không đọc được PLC lò</b> — lỗi: {d.devices.plc.error ?? 'không rõ'}. Kiểm dây mạng / nguồn tủ điện lò.
+                  <b>Máy đọc vẫn chạy nhưng không đọc được PLC lò{d.devices.plc.lastOk ? ` từ ${fmtDateTime(d.devices.plc.lastOk)}` : ''}</b>
+                  {' '}— {loiThietBi(d.devices.plc.error)}. Kiểm dây mạng / nguồn tủ điện lò.
                 </div>
               )}
               <Bang live={d} stale={stale} />
@@ -146,7 +147,7 @@ function Dau({ live, ageSec, stale, now }: { live: LoLive; ageSec: number | null
       <h1>{live.ten || 'Giám sát lò đốt · Apron'}</h1>
       <span className="lom-pill"><span className={`lom-dot ${stale ? 'bad' : 'ok'}`} />{stale ? 'Mất tín hiệu' : 'Trực tiếp'}</span>
       {Object.entries(live.devices).map(([id, dv]) => (
-        <Tooltip key={id} title={dv.ok ? `Đọc được lúc ${gio(dv.lastOk)}` : (dv.error ?? 'Không đọc được')}>
+        <Tooltip key={id} title={dv.ok ? `Đọc được lúc ${gio(dv.lastOk)}` : `Không đọc được: ${loiThietBi(dv.error)}`}>
           <span className="lom-pill"><span className={`lom-dot ${dv.ok ? 'ok' : 'bad'}`} />{dv.ten} · {dv.ok ? 'đang đọc' : 'chưa đọc được'}</span>
         </Tooltip>
       ))}

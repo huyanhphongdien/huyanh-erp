@@ -1,0 +1,346 @@
+/**
+ * Self-running verification cho src/lib/xepCaMayChamCong.ts (xếp ca từ lượt quẹt máy chấm công).
+ *
+ * Chạy:
+ *   node --experimental-strip-types src/lib/__tests__/xepCaMayChamCong.test.ts
+ *
+ * Ca mẫu = 5 ca sản xuất của Bộ phận Sản xuất (HAP-SX), đúng số trong bảng shifts ngày 25/12/2026
+ * (nghỉ 60', trễ cho phép 15', giờ chuẩn 7h ca ngắn / 11h ca dài).
+ */
+
+import { gioVN, ngayVN, thoiLuong, tuGioMay, xepCaMotNguoi } from '../xepCaMayChamCong.ts';
+import type { CaMau, PhienLam, TuyChonXepCa } from '../xepCaMayChamCong.ts';
+
+type Case = { name: string; fn: () => void };
+const cases: Case[] = [];
+function test(name: string, fn: () => void) {
+  cases.push({ name, fn });
+}
+function assertEqual<T>(actual: T, expected: T, label = '') {
+  if (actual !== expected) {
+    throw new Error(
+      `${label ? label + ': ' : ''}expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
+    );
+  }
+}
+function assert(cond: unknown, msg = 'assertion failed') {
+  if (!cond) throw new Error(msg);
+}
+
+function ca(code: string, ten: string, batDau: string, ketThuc: string, quaDem: boolean, cong: number, gioChuan: number): CaMau {
+  return { code, ten, batDau, ketThuc, quaDem, cong, nghiPhut: 60, gioChuan, treChoPhepPhut: 15, veSomChoPhepPhut: 15 };
+}
+const CA_SX: CaMau[] = [
+  ca('SHORT_1', 'Ca 1 (Ngắn)', '06:00:00', '14:00:00', false, 1, 7),
+  ca('SHORT_2', 'Ca 2 (Ngắn)', '14:00:00', '22:00:00', false, 1, 7),
+  ca('SHORT_3', 'Ca 3 (Ngắn)', '22:00:00', '06:00:00', true, 1, 7),
+  ca('LONG_DAY', 'Ca ngày (Dài)', '06:00:00', '18:00:00', false, 1.5, 11),
+  ca('LONG_NIGHT', 'Ca đêm (Dài)', '18:00:00', '06:00:00', true, 1.5, 11),
+];
+
+/** '25 05:50' → 2026-12-25 05:50:00 giờ VN; '2026-12-25 05:50:10' cũng được. */
+function t(s: string): number {
+  const full = /^\d{2} /.test(s) ? `2026-12-${s}` : s;
+  return tuGioMay(full.length === 16 ? `${full}:00` : full);
+}
+function xep(luot: string[], bayGio: string, them: Partial<TuyChonXepCa> = {}): PhienLam[] {
+  return xepCaMotNguoi(luot.map(t), CA_SX, { bayGio: t(bayGio), ...them });
+}
+function mot(ps: PhienLam[]): PhienLam {
+  assertEqual(ps.length, 1, 'số phiên');
+  return ps[0];
+}
+
+// ─── Ca thường ───────────────────────────────────────────────────────────────
+test('Ca ngày: vào 05:50, ra 18:02 → Ca ngày (Dài), 1,5 công', () => {
+  const p = mot(xep(['25 05:50', '25 18:02'], '26 08:00'));
+  assertEqual(p.trangThai, 'da_chot');
+  assertEqual(p.ca?.code, 'LONG_DAY');
+  assertEqual(p.cong, 1.5);
+  assertEqual(p.ngay, '2026-12-25');
+  assertEqual(p.phutTre, 0);
+  assertEqual(p.phutVeSom, 0);
+  assertEqual(p.phutLam, 672, 'giờ làm = 732 − 60 nghỉ');
+  assertEqual(p.trangThaiCong, 'present');
+  assert(!p.canhBao.includes('o_lai'), 'ra 18:02 không phải ở lại');
+});
+
+test('Ca 1: vào 05:55, ra 14:05 → Ca 1 (Ngắn), 1 công', () => {
+  const p = mot(xep(['25 05:55', '25 14:05'], '26 08:00'));
+  assertEqual(p.ca?.code, 'SHORT_1');
+  assertEqual(p.cong, 1);
+  assertEqual(p.phutLam, 430);
+  assertEqual(p.phutVeSom, 0);
+});
+
+test('Ca đêm qua nửa đêm: 17:52 → 06:04 hôm sau → Ca đêm, ngày công = ngày vào', () => {
+  const p = mot(xep(['25 17:52', '26 06:04'], '26 08:00'));
+  assertEqual(p.ca?.code, 'LONG_NIGHT');
+  assertEqual(p.ngay, '2026-12-25');
+  assertEqual(p.cong, 1.5);
+  assertEqual(p.phutLam, 672);
+});
+
+test('Ca 3: 21:50 → 06:02 hôm sau → Ca 3, ngày công = ngày vào', () => {
+  const p = mot(xep(['25 21:50', '26 06:02'], '26 08:00'));
+  assertEqual(p.ca?.code, 'SHORT_3');
+  assertEqual(p.ngay, '2026-12-25');
+  assertEqual(p.cong, 1);
+});
+
+test('Hai ngày ca ngày liền → 2 phiên Ca ngày, không cảnh báo đổi kíp', () => {
+  const ps = xep(['25 05:50', '25 18:02', '26 05:48', '26 18:05'], '27 08:00');
+  assertEqual(ps.length, 2);
+  assertEqual(ps[0].ca?.code, 'LONG_DAY');
+  assertEqual(ps[1].ca?.code, 'LONG_DAY');
+  assertEqual(ps[1].ngay, '2026-12-26');
+  assert(!ps[1].canhBao.includes('doi_kip'));
+});
+
+test('Hai đêm liền → 2 phiên Ca đêm, ngày 25 và 26', () => {
+  const ps = xep(['25 17:55', '26 06:03', '26 17:58', '27 06:00'], '27 08:00');
+  assertEqual(ps.length, 2);
+  assertEqual(ps[0].ca?.code, 'LONG_NIGHT');
+  assertEqual(ps[0].ngay, '2026-12-25');
+  assertEqual(ps[1].ca?.code, 'LONG_NIGHT');
+  assertEqual(ps[1].ngay, '2026-12-26');
+  assert(!ps[1].canhBao.includes('doi_kip'));
+});
+
+// ─── Lúc vào: chưa cần biết ca ───────────────────────────────────────────────
+test('Chỉ có lượt vào, đang giữa ca → đang làm, chưa tính công', () => {
+  const p = mot(xep(['25 05:50'], '25 14:30'));
+  assertEqual(p.trangThai, 'dang_lam');
+  assertEqual(p.ca, null);
+  assertEqual(p.cong, 0);
+  assertEqual(p.ngay, '2026-12-25');
+});
+
+test('Dữ liệu thật sáng 25/12: mỗi người 1 lượt 05:39–06:04 → đều đang làm lúc 14:30', () => {
+  for (const g of ['05:39:53', '05:43:23', '05:47:14', '05:53:18', '05:57:11', '06:04:07']) {
+    const p = mot(xep([`2026-12-25 ${g}`], '25 14:30'));
+    assertEqual(p.trangThai, 'dang_lam', g);
+    assertEqual(p.ngay, '2026-12-25', g);
+  }
+});
+
+test('Chưa quẹt ra: 19:29 vẫn đang làm; 21:00 → thiếu lượt ra, chờ xác nhận', () => {
+  assertEqual(mot(xep(['25 05:50'], '25 19:29')).trangThai, 'dang_lam');
+  const p = mot(xep(['25 05:50'], '25 21:00'));
+  assertEqual(p.trangThai, 'cho_xac_nhan');
+  assert(p.canhBao.includes('thieu_luot_ra'));
+  const ma = p.phuongAn.map(x => x.ca[0].code);
+  assert(ma.includes('SHORT_1') && ma.includes('LONG_DAY'), `phương án: ${ma.join(',')}`);
+});
+
+// ─── Ra lệch giờ hết ca ──────────────────────────────────────────────────────
+test('Ra 16:00 (giữa Ca 1 và Ca ngày) → chờ ca trưởng, gợi ý cả hai', () => {
+  const p = mot(xep(['25 06:00', '25 16:00'], '26 08:00'));
+  assertEqual(p.trangThai, 'cho_xac_nhan');
+  assert(p.canhBao.includes('ra_giua_hai_ca'));
+  assertEqual(p.cong, 0);
+  assertEqual(p.phuongAn[0].ca[0].code, 'SHORT_1');
+  assertEqual(p.phuongAn[0].moTa, 'Ca 1 (Ngắn) + ở lại 2 giờ');
+  assertEqual(p.phuongAn[1].ca[0].code, 'LONG_DAY');
+  assertEqual(p.phuongAn[1].moTa, 'Ca ngày (Dài), về sớm 2 giờ');
+});
+
+test('Ra 20:10 → Ca ngày + ở lại 2 giờ 10 phút (chỉ là đề xuất tăng ca)', () => {
+  const p = mot(xep(['25 05:55', '25 20:10'], '26 08:00'));
+  assertEqual(p.trangThai, 'da_chot');
+  assertEqual(p.ca?.code, 'LONG_DAY');
+  assertEqual(p.phutOLai, 130);
+  assert(p.canhBao.includes('o_lai'));
+  assertEqual(p.cong, 1.5);
+});
+
+test('Vào 05:55 ra 22:03 → có thể 2 ca liền (Ca 1 + Ca 2), chờ xác nhận', () => {
+  const p = mot(xep(['25 05:55', '25 22:03'], '26 08:00'));
+  assertEqual(p.trangThai, 'cho_xac_nhan');
+  assert(p.canhBao.includes('hai_ca_lien'));
+  assertEqual(p.phuongAn[0].ca.map(c => c.code).join('+'), 'SHORT_1+SHORT_2');
+  assert(p.phuongAn[0].moTa.includes('2 ca liền, 2 công'), p.phuongAn[0].moTa);
+  assertEqual(p.phuongAn[1].ca[0].code, 'LONG_DAY');
+});
+
+test('Ra 09:30 (sớm hơn mọi ca) → chờ xác nhận', () => {
+  const p = mot(xep(['25 05:55', '25 09:30'], '26 08:00'));
+  assertEqual(p.trangThai, 'cho_xac_nhan');
+  assert(p.canhBao.includes('ra_qua_som'));
+  assertEqual(p.phuongAn[0].moTa, 'Ca 1 (Ngắn), về sớm 4 giờ 30 phút');
+});
+
+test('Ca đêm ra 10:30 (ở lại quá 4 giờ) → chờ xác nhận', () => {
+  const p = mot(xep(['25 17:55', '26 10:30'], '26 12:00'));
+  assertEqual(p.trangThai, 'cho_xac_nhan');
+  assert(p.canhBao.includes('o_lai_qua_lau'));
+});
+
+test('Vào trễ 06:40, ra 18:00 → Ca ngày, trễ 40 phút, KHÔNG tính thêm về sớm', () => {
+  const p = mot(xep(['25 06:40', '25 18:00'], '26 08:00'));
+  assertEqual(p.ca?.code, 'LONG_DAY');
+  assertEqual(p.phutTre, 40);
+  assertEqual(p.phutVeSom, 0);
+  assertEqual(p.trangThaiCong, 'late');
+});
+
+test('Vào trễ Ca 3 sau nửa đêm (00:20) → Ca 3 của ngày hôm trước, trễ 140 phút', () => {
+  const p = mot(xep(['26 00:20', '26 06:05'], '26 08:00'));
+  assertEqual(p.ca?.code, 'SHORT_3');
+  assertEqual(p.ngay, '2026-12-25');
+  assertEqual(p.phutTre, 140);
+  assertEqual(p.trangThaiCong, 'late');
+});
+
+test('Vào 11:20 (không gần giờ bắt đầu ca nào) → chờ xác nhận', () => {
+  const p = mot(xep(['25 11:20', '25 15:00'], '26 08:00'));
+  assertEqual(p.trangThai, 'cho_xac_nhan');
+  assert(p.canhBao.includes('vao_ngoai_gio_ca'));
+});
+
+// ─── Bấm lặp / quẹt thêm ─────────────────────────────────────────────────────
+test('Bấm lặp 3 lần lúc vào → 1 lượt vào, lấy lượt đầu', () => {
+  const p = mot(xep(['2026-12-25 05:50:10', '2026-12-25 05:51:30', '2026-12-25 05:58:00', '2026-12-25 18:00:40'], '26 08:00'));
+  assertEqual(gioVN(p.vao), '05:50');
+  assertEqual(p.luotQuet.length, 4);
+  assertEqual(p.ca?.code, 'LONG_DAY');
+});
+
+test('Quẹt thêm 07:10 (chưa đủ 3 giờ sau vào) không phải lượt ra', () => {
+  const p = mot(xep(['25 05:50', '25 07:10', '25 18:02'], '26 08:00'));
+  assertEqual(p.ca?.code, 'LONG_DAY');
+  assert(p.canhBao.includes('quet_them'));
+  assert(p.lyDo.includes('07:10'), p.lyDo);
+});
+
+test('Quẹt thêm 18:40 sau lượt ra 18:02 → không mở phiên mới', () => {
+  const p = mot(xep(['25 05:50', '25 18:02', '25 18:40'], '26 08:00'));
+  assertEqual(p.ca?.code, 'LONG_DAY');
+  assert(p.canhBao.includes('quet_them'));
+  assertEqual(p.luotQuet.length, 3);
+});
+
+test('Lượt lạc 03:30 rồi vào thật 05:50 → lấy 05:50 làm giờ vào', () => {
+  const p = mot(xep(['25 03:30', '25 05:50', '25 18:00'], '26 08:00'));
+  assertEqual(p.ca?.code, 'LONG_DAY');
+  assertEqual(gioVN(p.vao), '05:50');
+  assert(p.lyDo.includes('03:30'), p.lyDo);
+});
+
+test('Lượt cách giờ vào > 17 giờ → phiên trước thiếu ra, lượt sau là vào mới', () => {
+  const ps = xep(['25 05:50', '26 05:45'], '26 07:00');
+  assertEqual(ps.length, 2);
+  assertEqual(ps[0].trangThai, 'cho_xac_nhan');
+  assert(ps[0].canhBao.includes('thieu_luot_ra'));
+  assertEqual(ps[1].trangThai, 'dang_lam');
+  assertEqual(ps[1].ngay, '2026-12-26');
+});
+
+// ─── Hai ca một ngày / đổi kíp ───────────────────────────────────────────────
+test('Ca 1 + Ca 3 cùng ngày → 2 phiên, đều tính cho ngày 25/12', () => {
+  const ps = xep(['25 05:55', '25 14:02', '25 21:55', '26 06:01'], '26 08:00');
+  assertEqual(ps.length, 2);
+  assertEqual(ps[0].ca?.code, 'SHORT_1');
+  assertEqual(ps[1].ca?.code, 'SHORT_3');
+  assertEqual(ps[0].ngay, '2026-12-25');
+  assertEqual(ps[1].ngay, '2026-12-25');
+  assert(ps[1].canhBao.includes('doi_kip'), 'ca ngày → ca đêm trong 1 ngày phải được ghi để soát');
+});
+
+test('Ca ngày rồi ca đêm hôm sau → ghi cảnh báo đổi kíp', () => {
+  const ps = xep(['25 05:50', '25 18:02', '26 17:55', '27 06:01'], '27 08:00');
+  assertEqual(ps[0].ca?.code, 'LONG_DAY');
+  assertEqual(ps[1].ca?.code, 'LONG_NIGHT');
+  assert(ps[1].canhBao.includes('doi_kip'));
+  assertEqual(ps[1].trangThai, 'da_chot', 'đổi kíp chỉ là cảnh báo');
+});
+
+// ─── Lịch kíp ────────────────────────────────────────────────────────────────
+test('Lịch kíp Ca 1 mà ra 18:00 → Ca 1 + ở lại 4 giờ (luật 4)', () => {
+  const p = mot(xep(['25 06:00', '25 18:00'], '26 08:00', { caDuKien: () => 'SHORT_1' }));
+  assertEqual(p.trangThai, 'da_chot');
+  assertEqual(p.ca?.code, 'SHORT_1');
+  assertEqual(p.cong, 1);
+  assertEqual(p.phutOLai, 240);
+  assert(p.canhBao.includes('theo_lich_kip') && p.canhBao.includes('o_lai'));
+});
+
+test('Lịch kíp Ca ngày, ra 16:00 → Ca ngày theo lịch, về sớm 2 giờ', () => {
+  const p = mot(xep(['25 06:00', '25 16:00'], '26 08:00', { caDuKien: () => 'LONG_DAY' }));
+  assertEqual(p.trangThai, 'da_chot');
+  assertEqual(p.ca?.code, 'LONG_DAY');
+  assertEqual(p.phutVeSom, 120);
+  assertEqual(p.trangThaiCong, 'early_leave');
+});
+
+test('Lịch kíp Ca ngày, không quẹt ra → giữa ca đang làm; quá giờ thì chốt theo lịch, ghi thiếu lượt ra', () => {
+  const lich = { caDuKien: () => 'LONG_DAY' };
+  assertEqual(mot(xep(['25 05:50'], '25 15:00', lich)).trangThai, 'dang_lam');
+  const p = mot(xep(['25 05:50'], '25 21:00', lich));
+  assertEqual(p.trangThai, 'da_chot');
+  assertEqual(p.ca?.code, 'LONG_DAY');
+  assert(p.canhBao.includes('thieu_luot_ra') && p.canhBao.includes('theo_lich_kip'));
+});
+
+test('Lịch kíp ghi Ca đêm nhưng quẹt 05:50 → 18:02 → lệch lịch, chờ xác nhận', () => {
+  const p = mot(xep(['25 05:50', '25 18:02'], '26 08:00', { caDuKien: () => 'LONG_NIGHT' }));
+  assertEqual(p.trangThai, 'cho_xac_nhan');
+  assert(p.canhBao.includes('lech_lich_kip'));
+  assertEqual(p.phuongAn[0].ca[0].code, 'LONG_DAY');
+  assert(p.lyDo.includes('Ca đêm (Dài)'), p.lyDo);
+});
+
+// ─── Phiên ca trưởng đã xác nhận ─────────────────────────────────────────────
+test('Phiên đã xác nhận là vách ngăn: 18:00 không bị ghép nhầm làm lượt ra', () => {
+  const luot = ['25 05:50', '25 07:30', '25 18:00', '26 06:00'];
+  // Không có xác nhận: 07:30 bị coi là quẹt thêm, 18:00 thành lượt ra của ca ngày
+  const truoc = xep(luot, '26 08:00');
+  assertEqual(truoc[0].ca?.code, 'LONG_DAY');
+  // Ca trưởng xác nhận 05:50–07:30 là một phiên (về sớm) → 18:00–06:00 là ca đêm
+  const sau = xep(luot, '26 08:00', { phienCoDinh: [{ vao: t('25 05:50'), ra: t('25 07:30') }] });
+  const p = mot(sau);
+  assertEqual(p.ca?.code, 'LONG_NIGHT');
+  assertEqual(p.ngay, '2026-12-25');
+});
+
+// ─── Hàm phụ / tính tất định ─────────────────────────────────────────────────
+test('Giờ VN: tách giờ / ngày đúng lịch Việt Nam', () => {
+  assertEqual(gioVN(tuGioMay('2026-12-25 05:39:53')), '05:39');
+  assertEqual(ngayVN(tuGioMay('2026-12-26 00:30:00')), '2026-12-26');
+  assertEqual(ngayVN(tuGioMay('2026-12-25 23:59:59')), '2026-12-25');
+  assertEqual(thoiLuong(130), '2 giờ 10 phút');
+  assertEqual(thoiLuong(240), '4 giờ');
+  assertEqual(thoiLuong(45), '45 phút');
+});
+
+test('Chạy lại cùng dữ liệu → cùng kết quả', () => {
+  const luot = ['25 05:55', '25 14:02', '25 21:55', '26 06:01', '26 17:50'];
+  const a = JSON.stringify(xep(luot, '26 20:00'));
+  const b = JSON.stringify(xep([...luot].reverse(), '26 20:00'));
+  assertEqual(a, b);
+});
+
+// ─── Runner ──────────────────────────────────────────────────────────────────
+let passed = 0;
+let failed = 0;
+const failures: { name: string; error: string }[] = [];
+
+for (const c of cases) {
+  try {
+    c.fn();
+    passed++;
+    console.log(`  ok  ${c.name}`);
+  } catch (e) {
+    failed++;
+    const msg = e instanceof Error ? e.message : String(e);
+    failures.push({ name: c.name, error: msg });
+    console.log(`  FAIL ${c.name}\n       ${msg}`);
+  }
+}
+
+console.log(`\n${passed} passed, ${failed} failed, ${cases.length} total`);
+if (failed > 0) {
+  console.log('\nFailures:');
+  for (const f of failures) console.log(`  - ${f.name}\n      ${f.error}`);
+  process.exit(1);
+}

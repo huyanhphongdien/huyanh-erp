@@ -173,10 +173,18 @@ export function maCanXem(m: MccMa, boPhan: string): string | null {
   return null
 }
 
+/**
+ * Đang CHẠY THỬ song song: bộ mới chưa ghi công thật lần nào (nap_luc trống) — bộ nạp cũ vẫn là người ghi, dữ liệu của nó được
+ * chép đè lên bảng mcc_* mỗi 5 phút. Lúc này trang CHỈ ĐỂ XEM: sửa ở đây sẽ bị ghi đè, "Tính công ngay" sẽ thành người ghi thứ
+ * hai (hàm mcc-nap cũng từ chối: MCC_CHUA_CHINH_THUC). Lần ghi đầu tiên của trạm = chuyển chính thức → trang tự mở sửa.
+ */
+export const mccDangChayThu = (d: Pick<MccThietBi, 'nap_luc'> | null | undefined) => !d?.nap_luc
+
 const LOI_MCC: Record<string, string> = {
   MCC_KHONG_MO_LAI_XAC_NHAN: 'Xác nhận đã huỷ thì không mở lại được — thêm xác nhận mới.',
   MCC_KHONG_CO_QUYEN: 'Bạn chưa được cấp quyền thao tác máy chấm công.',
   MCC_TOKEN_SAI: 'Trạm gửi sai mã khoá.',
+  MCC_CHUA_CHINH_THUC: 'Máy đang chạy thử song song với bộ nạp cũ — chưa tính công từ ERP được, chỉ xem trước.',
 }
 export function dichLoiMcc(e: unknown, fallback = 'Thao tác thất bại'): string {
   const s = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as { message: unknown }).message) : String(e ?? '')

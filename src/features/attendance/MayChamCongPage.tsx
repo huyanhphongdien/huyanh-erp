@@ -20,7 +20,7 @@ import { LimitNotice, stdPagination } from '../../components/common/tableDefault
 import { useCaKipMe } from '../../hooks/useCaKipMe'
 import { useDebounce } from '../../hooks/useDebounce'
 import {
-  dichLoiMcc, maCanXem, mccService, MCC_DOC_COLORS, MCC_DOC_LABELS, MCC_NAP_COLORS, MCC_NAP_LABELS, MCC_NHAT_KY_LOAI_COLORS,
+  dichLoiMcc, maCanXem, mccDangChayThu, mccService, MCC_DOC_COLORS, MCC_DOC_LABELS, MCC_NAP_COLORS, MCC_NAP_LABELS, MCC_NHAT_KY_LOAI_COLORS,
   MCC_NHAT_KY_LOAI_LABELS, MCC_XAC_NHAN_COLORS, MCC_XAC_NHAN_LABELS, trangThaiDocMay,
 } from '../../services/mccService'
 import type { MccKetQuaTinh, MccKieuXacNhan, MccLuot, MccMa, MccNhanVienChon, MccNhatKy, MccThietBi, MccXacNhan } from '../../services/mccService'
@@ -92,6 +92,7 @@ export default function MayChamCongPage() {
 
   const canXem = (maQ.data ?? []).filter(m => maCanXem(m, tb.department_code)).length
   const dangChay = tinhM.isPending
+  const thu = mccDangChayThu(tb)   // chạy thử song song → trang chỉ để xem
 
   return (
     <div className="w-full p-4 sm:p-6 max-w-7xl mx-auto space-y-5">
@@ -122,27 +123,42 @@ export default function MayChamCongPage() {
           >
             <Eye size={15} /> Xem trước
           </button>
-          <Popconfirm
-            title="Tính công ngay?"
-            description="Dùng lượt quẹt đã về ERP, ghi bảng công như lần tính tự động."
-            okText="Tính" cancelText="Thôi"
-            onConfirm={() => tinhM.mutate({ chayKho: false })}
-          >
-            <button
-              disabled={dangChay}
-              className="px-3 py-1.5 rounded-lg text-sm min-h-[40px] bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50 inline-flex items-center gap-1.5"
-            >
-              {dangChay ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} Tính công ngay
+          {thu ? (
+            <button disabled title="Đang chạy thử song song với bộ nạp cũ — mở khi chuyển chính thức"
+              className="px-3 py-1.5 rounded-lg text-sm min-h-[40px] bg-emerald-700 text-white opacity-50 inline-flex items-center gap-1.5 cursor-not-allowed">
+              <Play size={15} /> Tính công ngay
             </button>
-          </Popconfirm>
+          ) : (
+            <Popconfirm
+              title="Tính công ngay?"
+              description="Dùng lượt quẹt đã về ERP, ghi bảng công như lần tính tự động."
+              okText="Tính" cancelText="Thôi"
+              onConfirm={() => tinhM.mutate({ chayKho: false })}
+            >
+              <button
+                disabled={dangChay}
+                className="px-3 py-1.5 rounded-lg text-sm min-h-[40px] bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50 inline-flex items-center gap-1.5"
+              >
+                {dangChay ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} Tính công ngay
+              </button>
+            </Popconfirm>
+          )}
         </div>
       </div>
+
+      {thu && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <b>Đang chạy thử song song với bộ nạp cũ — trang này tạm chỉ để xem.</b> Bộ nạp cũ vẫn ghi công; dữ liệu của nó được chép
+          sang đây 5 phút/lần nên ghép mã, bỏ lượt, xác nhận làm lúc này sẽ bị ghi đè. Khi bộ mới khớp hoàn toàn với bộ cũ, trạm
+          chuyển chính thức và các nút sửa tự mở. “Xem trước” vẫn dùng được (không ghi gì).
+        </div>
+      )}
 
       <TheTrangThai tb={tb} canXem={canXem} onXemMa={() => setTab('ma')}
         onXemTruocXoa={() => tinhM.mutate({ chayKho: true, choXoa: true })} dangChay={dangChay} />
 
       {ketQua && (
-        <KetQuaTinh kq={ketQua} dangChay={dangChay} onDong={() => setKetQua(null)}
+        <KetQuaTinh kq={ketQua} dangChay={dangChay} chiXem={thu} onDong={() => setKetQua(null)}
           onDongYXoa={() => tinhM.mutate({ chayKho: false, choXoa: true })}
           onXemTruocXoa={() => tinhM.mutate({ chayKho: true, choXoa: true })} />
       )}
@@ -151,9 +167,9 @@ export default function MayChamCongPage() {
         <Tabs
           activeKey={tab} onChange={setTab}
           items={[
-            { key: 'ma', label: `Mã trên máy${canXem ? ` · ${canXem} cần xem` : ''}`, children: <TabMa tb={tb} maQ={maQ} /> },
-            { key: 'luot', label: 'Lượt quẹt', children: <TabLuot tb={tb} dsMa={maQ.data ?? []} /> },
-            { key: 'xn', label: 'Xác nhận từng người', children: <TabXacNhan may={may} dsMa={maQ.data ?? []} /> },
+            { key: 'ma', label: `Mã trên máy${canXem ? ` · ${canXem} cần xem` : ''}`, children: <TabMa tb={tb} maQ={maQ} chiXem={thu} /> },
+            { key: 'luot', label: 'Lượt quẹt', children: <TabLuot tb={tb} dsMa={maQ.data ?? []} chiXem={thu} /> },
+            { key: 'xn', label: 'Xác nhận từng người', children: <TabXacNhan may={may} dsMa={maQ.data ?? []} chiXem={thu} /> },
             { key: 'nk', label: 'Nhật ký', children: <TabNhatKy may={may} /> },
           ]}
         />
@@ -237,8 +253,8 @@ function TheTrangThai({ tb, canXem, onXemMa, onXemTruocXoa, dangChay }: {
   )
 }
 
-function KetQuaTinh({ kq, dangChay, onDong, onDongYXoa, onXemTruocXoa }: {
-  kq: MccKetQuaTinh & { chayKho: boolean; choXoa: boolean }; dangChay: boolean
+function KetQuaTinh({ kq, dangChay, chiXem, onDong, onDongYXoa, onXemTruocXoa }: {
+  kq: MccKetQuaTinh & { chayKho: boolean; choXoa: boolean }; dangChay: boolean; chiXem: boolean
   onDong: () => void; onDongYXoa: () => void; onXemTruocXoa: () => void
 }) {
   const xoa = (kq.chi_tiet?.xoa_khong_thay as string[] | undefined) ?? []
@@ -256,7 +272,9 @@ function KetQuaTinh({ kq, dangChay, onDong, onDongYXoa, onXemTruocXoa }: {
         <div className="text-sm bg-red-50 text-red-900 rounded-lg p-3 space-y-2">
           <div className="font-semibold">{xoa.length} dòng công của máy sẽ bị XOÁ mà không có dòng thay:</div>
           <ul className="list-disc pl-5 text-xs space-y-0.5">{xoa.map(x => <li key={x}>{x}</li>)}</ul>
-          {kq.chayKho && kq.choXoa ? (
+          {chiXem ? (
+            <div className="text-xs">Đang chạy thử song song — chưa đồng ý xoá / ghi từ ERP được.</div>
+          ) : kq.chayKho && kq.choXoa ? (
             <Popconfirm title="Xoá các dòng trên và ghi công?" description="Chỉ đồng ý khi đã chắc (vd vừa ghép lại mã, bỏ lượt quẹt thử)." okText="Đồng ý" cancelText="Thôi" onConfirm={onDongYXoa}>
               <button disabled={dangChay} className="px-3 py-1.5 rounded-lg bg-red-700 text-white text-sm disabled:opacity-50">Đồng ý xoá &amp; ghi công</button>
             </Popconfirm>
@@ -276,7 +294,7 @@ function KetQuaTinh({ kq, dangChay, onDong, onDongYXoa, onXemTruocXoa }: {
 // ============================================================================
 // Tab: mã trên máy
 // ============================================================================
-function TabMa({ tb, maQ }: { tb: MccThietBi; maQ: { data?: MccMa[]; isLoading: boolean; error: unknown; refetch: () => unknown } }) {
+function TabMa({ tb, maQ, chiXem }: { tb: MccThietBi; maQ: { data?: MccMa[]; isLoading: boolean; error: unknown; refetch: () => unknown }; chiXem: boolean }) {
   const [loc, setLoc] = useState<LocMa>('can_xem')
   const [tim, setTim] = useState('')
   const timD = useDebounce(tim, 300)
@@ -387,7 +405,7 @@ function TabMa({ tb, maQ }: { tb: MccThietBi; maQ: { data?: MccMa[]; isLoading: 
       </div>
       <PageState loading={maQ.isLoading} error={maQ.error} onRetry={() => maQ.refetch()} empty={!maQ.isLoading && hien.length === 0}
         emptyText={locMacDinh === 'can_xem' ? 'Không có mã nào cần xem' : 'Không có mã nào'}>
-        <Table rowKey="ma" size="small" columns={cot} dataSource={hien} pagination={stdPagination(50)} scroll={{ x: 1150 }} />
+        <Table rowKey="ma" size="small" columns={chiXem ? cot.filter(c => c.key !== 'sua') : cot} dataSource={hien} pagination={stdPagination(50)} scroll={{ x: 1150 }} />
       </PageState>
       {sua && <ModalSuaMa tb={tb} ma={sua} maCuaNv={maCuaNv} onDong={() => setSua(null)} />}
     </div>
@@ -492,7 +510,7 @@ function trangThaiLuot(l: MccLuot, m: MccMa | undefined, tb: MccThietBi): { chu:
 }
 const ngayVN = (ts: string) => new Date(ts).toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' })
 
-function TabLuot({ tb, dsMa }: { tb: MccThietBi; dsMa: MccMa[] }) {
+function TabLuot({ tb, dsMa, chiXem }: { tb: MccThietBi; dsMa: MccMa[]; chiXem: boolean }) {
   const may = tb.code
   const { message } = App.useApp()
   const qc = useQueryClient()
@@ -571,7 +589,7 @@ function TabLuot({ tb, dsMa }: { tb: MccThietBi; dsMa: MccMa[] }) {
       </div>
       <LimitNotice shown={luotQ.data?.length ?? 0} limit={GIOI_HAN_LUOT} what="lượt" />
       <PageState loading={luotQ.isLoading} error={luotQ.error} onRetry={() => luotQ.refetch()} empty={!luotQ.isLoading && hien.length === 0} emptyText="Không có lượt quẹt nào trong khoảng này">
-        <Table rowKey={l => `${l.ma}|${l.punch_at}`} size="small" columns={cot} dataSource={hien} pagination={stdPagination(50)} scroll={{ x: 900 }} />
+        <Table rowKey={l => `${l.ma}|${l.punch_at}`} size="small" columns={chiXem ? cot.filter(c => c.key !== 'tl') : cot} dataSource={hien} pagination={stdPagination(50)} scroll={{ x: 900 }} />
       </PageState>
     </div>
   )
@@ -580,7 +598,7 @@ function TabLuot({ tb, dsMa }: { tb: MccThietBi; dsMa: MccMa[] }) {
 // ============================================================================
 // Tab: xác nhận từng người
 // ============================================================================
-function TabXacNhan({ may, dsMa }: { may: string; dsMa: MccMa[] }) {
+function TabXacNhan({ may, dsMa, chiXem }: { may: string; dsMa: MccMa[]; chiXem: boolean }) {
   const { message } = App.useApp()
   const qc = useQueryClient()
   const xnQ = useQuery({ queryKey: ['mcc-xac-nhan', may], queryFn: () => mccService.xacNhan(may), staleTime: 30_000 })
@@ -647,7 +665,8 @@ function TabXacNhan({ may, dsMa }: { may: string; dsMa: MccMa[] }) {
     <div className="space-y-4">
       <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 space-y-2">
         <div className="text-sm font-semibold text-gray-900 flex items-center gap-1.5"><CalendarCheck size={15} /> Thêm xác nhận cho một người, một ngày</div>
-        <div className="flex flex-wrap items-center gap-2">
+        {chiXem && <div className="text-xs text-amber-800">Đang chạy thử song song — mở thêm / huỷ xác nhận khi chuyển chính thức.</div>}
+        <div className={`flex flex-wrap items-center gap-2 ${chiXem ? 'hidden' : ''}`}>
           <Select showSearch placeholder="Nhân viên (đã ghép mã)" value={nv} onChange={setNv} style={{ width: 260 }}
             optionFilterProp="label" options={nguoi.map(x => ({ value: x.id, label: `${x.ten} · mã ${x.ma.join(', ')}` }))} />
           <input type="date" value={ngay} max={todayVN()} onChange={e => e.target.value && setNgay(e.target.value)} className="border border-gray-300 rounded-md px-2 py-1 text-sm bg-white" title="Ngày ca" />
@@ -667,7 +686,7 @@ function TabXacNhan({ may, dsMa }: { may: string; dsMa: MccMa[] }) {
         </ul>
       </div>
       <PageState loading={xnQ.isLoading} error={xnQ.error} onRetry={() => xnQ.refetch()} empty={!xnQ.isLoading && !(xnQ.data ?? []).length} emptyText="Chưa có xác nhận nào">
-        <Table rowKey="id" size="small" columns={cot} dataSource={xnQ.data ?? []} pagination={stdPagination(20)} scroll={{ x: 1000 }}
+        <Table rowKey="id" size="small" columns={chiXem ? cot.filter(c => c.key !== 'huy') : cot} dataSource={xnQ.data ?? []} pagination={stdPagination(20)} scroll={{ x: 1000 }}
           rowClassName={x => x.huy_luc ? 'opacity-60' : ''} />
       </PageState>
     </div>

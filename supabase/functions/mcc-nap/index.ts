@@ -59,6 +59,16 @@ Deno.serve(async (req: Request) => {
     nguon = 'nguoi'
   }
 
+  // Chạy thử song song: máy chưa có lần ghi thật nào (nap_luc trống) = bộ nạp khác vẫn đang là người ghi công → NGƯỜI chỉ được
+  // xem trước. Hai người ghi cùng lúc với hai sổ khác nhau là thêm trùng / khoá nhầm dòng. Lần ghi đầu của TRẠM = chuyển chính thức.
+  if (nguon === 'nguoi' && body.chay_kho !== true) {
+    const r = await fetch(`${url}/rest/v1/mcc_devices?code=eq.${encodeURIComponent(may)}&select=nap_luc`, {
+      headers: { apikey: khoa, Authorization: `Bearer ${khoa}` },
+    })
+    const ds = r.ok ? await r.json() as { nap_luc: string | null }[] : []
+    if (!ds[0]?.nap_luc) return traVe({ loi: 'MCC_CHUA_CHINH_THUC' }, 409)
+  }
+
   try {
     // cho_xoa (đồng ý xoá dòng máy không có dòng thay) chỉ nhận từ NGƯỜI có quyền, không nhận từ trạm
     const kq = await napMayChamCong({ url, khoa }, { may, thucHien: body.chay_kho !== true, choXoa: nguon === 'nguoi' && body.cho_xoa === true })

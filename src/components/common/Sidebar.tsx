@@ -106,6 +106,7 @@ import {
   IdCard,
   Flame,
   CalendarCheck,
+  ScanFace,
 } from 'lucide-react';
 
 // ============================================================
@@ -206,6 +207,7 @@ const getMenuGroups = (
       { path: '/attendance', label: 'Bảng chấm công', icon: <Clock size={18} /> },
       { path: '/attendance/monthly', label: 'Chấm công tháng', icon: <Calendar size={18} />, managerOnly: true },
       { path: '/attendance/crew-shifts', label: 'Xác nhận ca kíp', icon: <CalendarCheck size={18} />, caKipOnly: true },
+      { path: '/attendance/mcc', label: 'Máy chấm công', icon: <ScanFace size={18} />, caKipOnly: true },
       { path: '/attendance/gps-monitor', label: 'Giám sát GPS', icon: <MapPin size={18} />, managerOnly: true },
       { path: '/operations/coverage', label: 'Quân số ca trực', icon: <Activity size={18} />, managerOnly: true },
       { path: '/shifts', label: 'Quản lý ca', icon: <Timer size={18} />, executiveOnly: true },

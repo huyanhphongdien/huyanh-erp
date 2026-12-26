@@ -124,6 +124,7 @@ const TeamManagementPage = lazy(() => import('./features/shift-assignments').the
 const MonthlyTimesheetPage = lazy(() => import('./features/attendance/MonthlyTimesheetPage'));
 const GpsMonitorPage = lazy(() => import('./features/attendance/GpsMonitorPage'));
 const CrewShiftConfirmPage = lazy(() => import('./features/attendance/CrewShiftConfirmPage'));
+const MayChamCongPage = lazy(() => import('./features/attendance/MayChamCongPage'));
 const QRCheckInPage = lazy(() => import('./features/attendance/QRCheckInPage'));
 
 // ★ Production MES (QLSX)
@@ -823,6 +824,7 @@ function App() {
               <Route path="attendance/monthly" element={<MonthlyTimesheetPage />} />
               <Route path="attendance/gps-monitor" element={<Suspense fallback={<LoadingSpinner />}><GpsMonitorPage /></Suspense>} />
               <Route path="attendance/crew-shifts" element={<Suspense fallback={<LoadingSpinner />}><CrewShiftConfirmPage /></Suspense>} />
+              <Route path="attendance/mcc" element={<Suspense fallback={<LoadingSpinner />}><MayChamCongPage /></Suspense>} />
               <Route path="attendance/qr-checkin" element={<Suspense fallback={<LoadingSpinner />}><QRCheckInPage /></Suspense>} />
 
               {/* Production MES (QLSX) */}

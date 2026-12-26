@@ -13,7 +13,7 @@ import { rawLotService, type RawLotBalance } from '../../../services/wms/rawLotS
 import { RAW_SETTINGS_DEFAULT, type RawSettings } from '../../../services/wms/raw.types'
 import { useMixRole } from '../../../hooks/useMixRole'
 import { fmtD, fmtDt, fmtKg } from './khoCommon'
-import { chonTay, detectShift, hhmm, I, KmxPhotoTiles, Lightbox, nhanNguonCa, type ShiftPick } from './khoMixUtil'
+import { chonTay, detectShift, hhmm, I, KmxPhotoTiles, Lightbox, MaChipPicker, nhanNguonCa, type ShiftPick } from './khoMixUtil'
 import { useAuthStore } from '../../../stores/authStore'
 import type { OpsShiftOption } from '../../../services/opsService'
 import './khoMix.css'
@@ -159,7 +159,7 @@ export default function KhoMixIssue() {
     if (doiMa) { setDoiMa(false); return }
     setDoiMa(true); setMaChon(i.raw_lot_ids ?? (i.raw_lot_id ? [i.raw_lot_id] : [])); setViTriChon(i.vi_tri)
     if (maList === null) {
-      try { setMaList((await rawLotService.maDangChay(i.facility_id)).slice(0, 12)) } catch { setMaList([]) }
+      try { setMaList(await rawLotService.maDangChay(i.facility_id)) } catch { setMaList([]) }   // đủ mã — MaChipPicker gọn 12 + tìm + Xem thêm (26/12 bỏ cắt im lặng)
     }
   }
 
@@ -450,7 +450,7 @@ export default function KhoMixIssue() {
                 <button type="button" className={viTriChon === 'may_mix' ? 'on' : ''} onClick={() => setViTriChon('may_mix')}>Chèn máy Mix</button>
                 <button type="button" className={viTriChon === 'bang_tai' ? 'on' : ''} onClick={() => setViTriChon('bang_tai')}>Chèn băng tải</button>
               </div>
-              {maList === null ? <div className="kmx-skel" /> : maList.length ? <div className="kmx-seg">{maList.map((m) => <button key={m.raw_lot_id} type="button" className={maChon.includes(m.raw_lot_id) ? 'on' : ''} onClick={() => setMaChon((c) => (c.includes(m.raw_lot_id) ? c.filter((x) => x !== m.raw_lot_id) : [...c, m.raw_lot_id]))}>{m.ma}{m.trang_thai === 'dang_chay' ? ' · đang chạy' : ''}</button>)}</div> : <span className="kmx-sm">Kho NVL không có mã nào đang mở.</span>}
+              {maList === null ? <div className="kmx-skel" /> : maList.length ? <MaChipPicker list={maList} chon={maChon} gioiHan={12} onToggle={(id) => setMaChon((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))} nhan={(m) => `${m.ma}${m.trang_thai === 'dang_chay' ? ' · đang chạy' : ''}`} /> : <span className="kmx-sm">Kho NVL không có mã nào đang mở.</span>}
               <span className="kmx-sm">Chọn nhiều mã nếu ca chèn chung (kg chia đều). Bỏ hết = máy lấy theo phiếu ca.</span>
               <button type="button" className="kmx-btn sec" style={{ background: '#1B4D3E', color: '#fff' }} disabled={busy === 'ma'} onClick={async () => { await run('ma', () => mixService.doiMaGoc(i.id, maChon, viTriChon), maChon.length ? 'Đã đổi mã gốc' : 'Đã bỏ mã gốc, máy sẽ lấy theo phiếu ca'); setDoiMa(false) }}>Lưu</button>
             </div>

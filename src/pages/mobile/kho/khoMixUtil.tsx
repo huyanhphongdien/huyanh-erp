@@ -3,8 +3,9 @@
 // tự nhận ca theo chấm công / giờ, ô ảnh kiểu mockup, hộp xem ảnh to, icon.
 // File: src/pages/mobile/kho/khoMixUtil.tsx
 // ============================================================================
-import { Fragment, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react'
 import { rawPhotoService, laAnhThuVien, coCameraTaiCho, type RawPhoto, type RawPhotoKind, type RawPhotoRefType } from '../../../services/wms/rawPhotoService'
+import type { RawLotBalance } from '../../../services/wms/rawLotService'
 import { getActiveShifts, type OpsShiftOption } from '../../../services/opsService'
 import { chamCongDangMo, phieuChenGanDay } from '../../../services/wms/mixCaService'
 import type { MixIssueStatus } from '../../../services/wms/mixService'
@@ -179,5 +180,38 @@ export function Steps({ cur }: { cur: 1 | 2 }) {
     <nav className="kmx-steps" aria-label="Các bước">
       {items.map(([n, t]) => <div key={n} className={`kmx-step${n < cur ? ' done' : n === cur ? ' now' : ''}`}><b /><span>{n} · {t}</span></div>)}
     </nav>
+  )
+}
+
+// 26/12: ô chọn mã cũ cắt im lặng 8 mã (Bắt đầu lệnh) / 12 mã (Đổi mã) và xếp theo ngày có hàng → mã tạo trước khi hàng về
+// (chưa có ngày) rơi xuống cuối, bị cắt mất (TMHG-41/42/43 không chọn được). Giờ mã mới tạo / mới có xe về lên đầu.
+/** Mốc "mới" của mã = lúc tạo mã hoặc ngày có xe về gần nhất, lấy cái sau (giờ VN, so như chuỗi được) */
+export function mocMoiMa(m: Pick<RawLotBalance, 'created_at' | 'ngay_cuoi'>): string {
+  const tao = m.created_at ? new Date(m.created_at).toLocaleString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }) : ''
+  const hang = m.ngay_cuoi ? `${m.ngay_cuoi} 23:59:59` : ''
+  return hang > tao ? hang : tao
+}
+
+/** Chip chọn mã NVL (chọn nhiều được): mã đang chạy → mã mới nhất lên đầu; quá `gioiHan` mã thì có ô tìm + "Xem thêm",
+ *  mã đang chọn luôn hiện — KHÔNG cắt im lặng. */
+export function MaChipPicker({ list, chon, onToggle, gioiHan = 8, nhan }: {
+  list: RawLotBalance[]; chon: string[]; onToggle: (id: string) => void; gioiHan?: number; nhan?: (m: RawLotBalance) => ReactNode
+}) {
+  const [tim, setTim] = useState('')
+  const [het, setHet] = useState(false)
+  const gon = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '')   // "tmhg 43" = "TMHG-43"
+  const xep = useMemo(() => [...list].sort((a, b) => Number(b.trang_thai === 'dang_chay') - Number(a.trang_thai === 'dang_chay') || mocMoiMa(b).localeCompare(mocMoiMa(a))), [list])
+  const q = gon(tim)
+  const loc = q ? xep.filter((m) => gon(m.ma).includes(q)) : xep
+  const hien = q || het ? loc : loc.filter((m, i) => i < gioiHan || chon.includes(m.raw_lot_id))
+  const an = loc.length - hien.length
+  return (
+    <div className="kmx-col" style={{ gap: 6 }}>
+      {xep.length > gioiHan && <input className="kmx-text" placeholder="Tìm mã: 43, TMHG-43…" value={tim} onChange={(e) => setTim(e.target.value)} aria-label="Tìm mã" />}
+      {hien.length
+        ? <div className="kmx-seg">{hien.map((m) => { const on = chon.includes(m.raw_lot_id); return <button key={m.raw_lot_id} type="button" className={on ? 'on' : ''} aria-pressed={on} onClick={() => onToggle(m.raw_lot_id)}>{nhan ? nhan(m) : m.ma}</button> })}</div>
+        : <span className="kmx-sm">Không có mã nào khớp “{tim.trim()}”.</span>}
+      {!q && (het || an > 0) && <button type="button" className="kmx-pill sm" onClick={() => setHet((v) => !v)}>{het ? 'Thu gọn' : `Xem thêm ${an} mã`}</button>}
+    </div>
   )
 }

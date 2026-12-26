@@ -16,7 +16,7 @@ import { addDaysStr } from '../../../utils/dateVN'
 import { caDangChay } from '../../../utils/ngayCa'
 import { firstName } from '../opsUtil'
 import { FacilitySelect, fmtD, fmtDt, fmtKg, todayLocal, useKhoFacility } from './khoCommon'
-import { I, MIX_CHIP_NGAN } from './khoMixUtil'
+import { I, MaChipPicker, MIX_CHIP_NGAN } from './khoMixUtil'
 import './khoMix.css'
 
 const hm = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '')
@@ -100,7 +100,8 @@ export default function KhoMix() {
   const lanKe = (cur?.items.length ?? 0) + 1
   const palDung = pallets.filter((p) => p.is_active)
   const palDem = { trong: palDung.filter((p) => p.trang_thai === 'trong').length, dc: palDung.reduce((t, p) => t + p.so_phieu_dang_dung, 0), chuaBi: palDung.filter((p) => p.trang_thai === 'chua_bi').length, tat: pallets.length - palDung.length }
-  const maChuaChay = maMo.filter((x) => !lenhs.some((g) => g.raw_lot_ids.includes(x.raw_lot_id))).sort((a, b) => (b.ngay_cuoi ?? '').localeCompare(a.ngay_cuoi ?? '')).slice(0, 8)
+  // mã chưa thuộc lệnh đang chạy — MaChipPicker tự xếp mã mới tạo / mới có xe lên đầu, không cắt im lặng (26/12: cắt 8 làm mất TMHG-41/42/43)
+  const maChuaChay = maMo.filter((x) => !lenhs.some((g) => g.raw_lot_ids.includes(x.raw_lot_id)))
   const maTen = (ids: string[]) => ids.map((id) => maMo.find((x) => x.raw_lot_id === id)?.ma ?? '?').join(' + ')
   // bắt đầu lệnh 1..n mã; đang có lệnh chạy → hỏi: thay thế (mặc định 30/10) / chạy song song / gộp vào lệnh đang chạy
   async function batDauLenh(ids: string[], opts?: { thayThe?: boolean; gopVao?: string }) {
@@ -185,7 +186,7 @@ export default function KhoMix() {
             {chonMa && (
               <div className="kmx-col" style={{ gap: 6 }}>
                 <span className="kmx-sm">Chạm một hay nhiều mã chạy chung một lệnh, rồi bấm Bắt đầu.</span>
-                {maChuaChay.length ? <div className="kmx-seg">{maChuaChay.map((m) => <button key={m.raw_lot_id} type="button" className={chonIds.includes(m.raw_lot_id) ? 'on' : ''} onClick={() => setChonIds((cur) => (cur.includes(m.raw_lot_id) ? cur.filter((x) => x !== m.raw_lot_id) : [...cur, m.raw_lot_id]))}>{m.ma}</button>)}</div> : <span className="kmx-sm">Không còn mã nào chưa chạy. Mã mới sinh ra khi nhận phiếu cân vào kho.</span>}
+                {maChuaChay.length ? <MaChipPicker list={maChuaChay} chon={chonIds} onToggle={(id) => setChonIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]))} /> : <span className="kmx-sm">Không còn mã nào chưa chạy. Mã mới sinh ra khi nhận phiếu cân vào kho, hoặc tạo trước ở màn Tồn theo mã.</span>}
                 {chonIds.length > 0 && !hoiThay && <button type="button" className="kmx-btn sec" disabled={busyMa === 'lenh'} onClick={() => batDauLenh(chonIds)}>{busyMa === 'lenh' ? 'Đang khai…' : `Bắt đầu lệnh: ${maTen(chonIds)}`}</button>}
                 {hoiThay && (
                   <div className="kmx-tint col" style={{ alignItems: 'stretch', gap: 6 }}>

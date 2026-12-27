@@ -101,15 +101,47 @@
 .lom-grp h3 { margin: 0 0 6px; font-size: 13px; color: var(--accent); font-weight: 600; }
 .lom-grp .lom-kv { margin-top: 0; }
 
-/* Điện */
-.lom-elec { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
-@media (max-width: 1100px) { .lom-elec { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (max-width: 600px) { .lom-elec { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.lom-meter { background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; }
-.lom-meter .nm { color: var(--muted); font-size: 13px; }
-.lom-meter .v { font-size: 24px; font-weight: 700; }
-.lom-meter .v small { font-size: 13px; color: var(--muted); font-weight: 400; }
 .lom-note { color: var(--dim); font-size: 13px; }
+
+/* Điện 3 pha (LoDienBaPha.tsx): hàng ô số chính + 4 nhóm có bảng và giải thích */
+.lom-panel .lom-banner { margin: 0 0 12px; }
+.lom-dk { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+@media (max-width: 1100px) { .lom-dk { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .lom-dk { grid-template-columns: minmax(0, 1fr); } }
+.lom-dk-o, .lom-muc { background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px; min-width: 0; }
+.lom-dk-o { display: flex; flex-direction: column; gap: 2px; }
+.lom-dk-o .nh { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 13px; }
+.lom-dk-o .v { font-size: 30px; font-weight: 700; line-height: 1.15; white-space: nowrap; }
+.lom-dk-o .v small { font-size: 14px; color: var(--muted); font-weight: 400; margin-left: 5px; }
+.lom-dk-o .phu { font-size: 13px; line-height: 1.5; color: #cfdcd5; }
+.lom-dk-o .phu b, .lom-them b { color: var(--ink); font-weight: 600; }
+.lom-giai { margin: 8px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); max-width: 72ch; }
+.lom-dk-o .lom-giai { margin-top: auto; padding-top: 8px; }
+.lom-dsec { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 900px) { .lom-dsec { grid-template-columns: minmax(0, 1fr); } }
+.lom .lom-muc h3 { margin: 0 0 6px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 13px; font-weight: 600; letter-spacing: .2px; color: var(--accent) !important; }
+.lom-bang-wrap { overflow-x: auto; }
+.lom-bang { width: 100%; border-collapse: collapse; font-size: 15px; }
+.lom-bang th, .lom-bang td { padding: 6px 10px; text-align: right; white-space: nowrap; }
+.lom-bang thead th { font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); }
+.lom-bang tbody th { text-align: left; padding-left: 0; font-size: 13px; font-weight: 400; color: var(--muted); }
+.lom-bang td { font-weight: 600; color: var(--ink); }
+.lom-bang small { font-size: 11px; font-weight: 400; color: var(--dim); }
+.lom-bang tbody tr + tr > * { border-top: 1px solid var(--line); }
+.lom-bang .tong { background: rgba(67, 181, 138, .07); }
+.lom-them { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.lom-tt { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.lom-tt.ok { background: rgba(61, 220, 132, .14); color: var(--run); }
+.lom-tt.warn { background: rgba(242, 184, 75, .16); color: var(--warn); }
+.lom-tt.bad { background: rgba(255, 93, 82, .16); color: var(--bad); }
+.lom .lom-c-warn { color: var(--warn); }
+.lom .lom-c-bad { color: var(--bad); }
+@media (max-width: 640px) {
+  .lom-dk-o .v { font-size: 26px; }
+  .lom-bang { font-size: 14px; }
+  .lom-bang th, .lom-bang td { padding: 5px 6px; }
+}
 
 @media (max-width: 640px) {
   .lom-head { padding: 10px 12px; gap: 6px 8px; }

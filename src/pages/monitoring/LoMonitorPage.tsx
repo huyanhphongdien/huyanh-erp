@@ -10,6 +10,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ConfigProvider, Segmented, Select, Tabs, Tooltip, theme as antdTheme } from 'antd'
 import LoPhanQuyen from './LoPhanQuyen'
+import DienBaPha from './LoDienBaPha'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RTooltip, ResponsiveContainer } from 'recharts'
 import { useIsPhone } from '../../hooks/useIsPhone'
 import PageState from '../../components/common/PageState'
@@ -232,7 +233,6 @@ function Bang({ live, stale }: { live: LoLive; stale: boolean }) {
   const burnerT = n('burnerT')
   const nhomTag = (g: string) => tags.filter((t) => t.nhom === g)
   const dien3 = nhomTag('dien3pha')
-  const chuaCoDien = dien3.every((t) => v[t.key] === null || v[t.key] === undefined)
 
   return (
     <div className={`lom-main${stale ? ' stale' : ''}`}>
@@ -320,23 +320,8 @@ function Bang({ live, stale }: { live: LoLive; stale: boolean }) {
         })}
       </Panel>
 
-      {/* Điện 3 pha */}
-      {dien3.length > 0 && (
-        <Panel cls="c12" tieuDe="Điện 3 pha">
-          {chuaCoDien ? (
-            <div className="lom-note">Chưa nối được đồng hồ điện (đồng hồ đang tắt nguồn).</div>
-          ) : (
-            <div className="lom-elec">
-              {dien3.map((t) => (
-                <div key={t.key} className="lom-meter">
-                  <div className="nm">{t.ten}</div>
-                  <div className="v">{so(v[t.key], t.key === 'cosphi' ? 2 : 1)} <small>{t.dv}</small></div>
-                </div>
-              ))}
-            </div>
-          )}
-        </Panel>
-      )}
+      {/* Điện 3 pha — đồng hồ điện tủ lò, xếp theo nhóm có giải thích (LoDienBaPha.tsx) */}
+      {dien3.length > 0 && <DienBaPha live={live} />}
     </div>
   )
 }
@@ -359,7 +344,8 @@ function BieuDo({ live }: { live: LoLive }) {
     return DEFAULT_KEYS
   })
   const options = useMemo(
-    () => (live.meta?.tags ?? []).filter((t) => !t.bool && t.vai !== 'onoff').map((t) => {
+    // khongLuu = máy đọc không ghi lịch sử thẻ đó (cos φ từng pha, số giờ đã đếm…) → chọn vào biểu đồ chỉ ra đường trống
+    () => (live.meta?.tags ?? []).filter((t) => !t.bool && t.vai !== 'onoff' && !t.khongLuu).map((t) => {
       const { ten, dv } = nhanTag(t)
       return { value: t.key, label: `${ten}${dv ? ` (${dv})` : ''}` }
     }),

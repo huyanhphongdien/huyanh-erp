@@ -20,6 +20,10 @@ export interface LoTag {
   vai?: 'do' | 'cai' | 'onoff'
   bool: boolean
   thietBi: 'plc' | 'dien'
+  /** chỉ số trực tiếp, máy đọc không ghi lịch sử (cos φ từng pha, số giờ đã đếm…) → không đưa vào biểu đồ */
+  khongLuu?: boolean
+  /** số chữ số lẻ khi hiện (máy đọc gửi kèm; thiếu thì 1) */
+  tp?: number
 }
 export interface LoQuat { id: string; nhan: string; chac: boolean }
 export interface LoDevice { ten: string; ok: boolean; lastOk: string | null; error: string | null }

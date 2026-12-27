@@ -29,6 +29,14 @@ export function fmtNum(v: number | string | null | undefined, d = 0): string {
   return n.toLocaleString('vi-VN', { maximumFractionDigits: d, minimumFractionDigits: 0 })
 }
 
+/** Số vi-VN ĐỦ `d` số lẻ (bảng số đo cần thẳng cột, số nhảy liên tục không xô chữ): fmtNumFixed(0.3, 2) → "0,30". */
+export function fmtNumFixed(v: number | string | null | undefined, d = 1): string {
+  if (isNil(v) || v === '') return DASH
+  const n = toNum(v as number | string)
+  if (Number.isNaN(n)) return DASH
+  return n.toLocaleString('vi-VN', { maximumFractionDigits: d, minimumFractionDigits: d })
+}
+
 /** Số có dấu +/−: dùng cho chênh lệch, hao hụt. */
 export function fmtSigned(v: number | null | undefined, d = 0): string {
   if (isNil(v)) return DASH

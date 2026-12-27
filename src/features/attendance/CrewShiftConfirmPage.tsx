@@ -9,7 +9,9 @@
 // Ngày làm 2 ca (ngày đổi kíp, vd Ca 1 sáng + tối Ca 3): hệ thống tự suy được khi quá nửa kíp làm đủ 2 ca; người xác nhận
 // chọn thêm "Ca thứ 2 trong ngày". Mỗi phiên khớp ca nào thì chốt theo ca đó → bảng công ra "2ca".
 // Đầu trang là khung luật chấm công máy (LuatChamCongMay, ban hành 01/2027). Quy ước chung của màn: IN ĐẬM = phải xác
-// nhận — dòng luật cần xác nhận, và người đang "Chờ ca trưởng xác nhận" trong bảng thành viên.
+// nhận — dòng luật cần xác nhận, và người đang "Chờ ca trưởng xác nhận" trong bảng thành viên. Bảng thành viên tô MÀU
+// người cần chú ý (MAU_CHU_Y): ĐỎ + in đậm = phải xác nhận / xử lý mới có công (chờ xác nhận, thiếu lượt quẹt luật 7) ·
+// VÀNG = cần soát lại (máy tự chốt mà thiếu lượt ra; trước luật 7 thêm người không quẹt lượt nào ngày kíp đi làm).
 // ============================================================================
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -21,7 +23,7 @@ import {
 import PageState from '../../components/common/PageState'
 import EnumTag from '../../components/common/EnumTag'
 import { useCaKipMe } from '../../hooks/useCaKipMe'
-import { TRANG_THAI_PHIEN_LABEL } from '../../lib/xepCaMayChamCong'
+import { GHI_TU_CHOT_THIEU_RA, LUAT_XEP_CA, TRANG_THAI_PHIEN_LABEL } from '../../lib/xepCaMayChamCong'
 import { CHAM_MAY_BAT_DAU } from '../../services/monthlyTimesheetService'
 import LuatChamCongMay from './LuatChamCongMay'
 import { KhoiThieuLuotNgay, nhanThieuLuotNgan, useThieuLuotNgay } from './ThieuLuotQuet'
@@ -70,6 +72,22 @@ const choXacNhan = (p: PhienCong) => tachGhiChu(p).trangThai === TRANG_THAI_PHIE
 /** Phiên thiếu lượt quẹt (luật 7, từ 01/01/2027) — chừa ra khỏi ca kíp, xử lý riêng từng người; cũng in đậm */
 const thieuLuot = (p: PhienCong) => tachGhiChu(p).trangThai === TRANG_THAI_PHIEN_LABEL.thieu_luot
 const dam = (p: PhienCong) => choXacNhan(p) || thieuLuot(p)
+/** Phiên máy TỰ CHỐT mà thiếu lượt ra (luật quên ra cũ, ngày trước 01/01/2027) — có công nhưng nên hỏi lại ca trưởng */
+const tuChotThieuRa = (p: PhienCong) => p.may && tachGhiChu(p).lyDo.includes(GHI_TU_CHOT_THIEU_RA)
+
+/** Mức chú ý của một dòng trong bảng thành viên: đỏ = phải xác nhận / xử lý mới có công (in đậm) · vàng = cần soát lại */
+type MucChuY = 'xu_ly' | 'soat'
+const mucPhien = (p: PhienCong): MucChuY | null => dam(p) ? 'xu_ly' : tuChotThieuRa(p) ? 'soat' : null
+const MAU_CHU_Y: Record<MucChuY, { dong: string; vach: string; chu: string; o: string }> = {
+  xu_ly: { dong: 'bg-red-100/60', vach: 'border-l-red-500', chu: 'text-red-700', o: 'bg-red-100 border-red-200 border-l-red-500' },
+  soat: { dong: 'bg-amber-100/70', vach: 'border-l-amber-400', chu: 'text-amber-800', o: 'bg-amber-100 border-amber-200 border-l-amber-400' },
+}
+
+/** Ô giờ vào / ra: phiên cần chú ý mà thiếu giờ → chữ "thiếu" theo màu mức chú ý thay cho gạch ngang */
+function OGio({ ts, ngay, muc }: { ts: string | null; ngay: string; muc: MucChuY | null }) {
+  if (!ts && muc) return <span className={`font-semibold ${MAU_CHU_Y[muc].chu}`}>thiếu</span>
+  return <>{gioMoc(ts, ngay)}</>
+}
 
 interface OKip {
   kip: KipCa
@@ -438,6 +456,21 @@ function ChiTietOKip({ o, bang, homNay }: { o: OKip; bang: BangCaKip; homNay: st
   const chiTiet = n?.suggested_detail
   const tuongLai = o.ngay > homNay
 
+  // Tô màu người cần chú ý. Trước luật 7: người KHÔNG có dòng công trong ngày kíp đi làm (≥ nửa kíp có dòng, kíp không xác
+  // nhận nghỉ) → vàng, hỏi lại ca trưởng. Từ ngày luật 7, bộ nạp đã tự xét (đơn nghỉ, máy không ghi được, chưa đăng ký mặt…)
+  // → chỉ theo dữ liệu thiếu lượt quẹt, không tự đoán thêm.
+  const kipDiLam = o.ngay < LUAT_XEP_CA.thieuLuotTuNgay && !tuongLai && o.soCoPhien > 0
+    && o.soCoPhien * 2 >= o.soThanhVien && !(xn && n?.confirmed_off)
+  const mucTheoNguoi = new Map(thanhVien.map(({ t, ds }): [string, MucChuY | null] => {
+    const tl = tlTheoNguoi.get(t.employee_id)
+    const ms = ds.map(mucPhien)
+    return [t.employee_id,
+      ms.includes('xu_ly') || tl?.canLam ? 'xu_ly'
+        : ms.includes('soat') || (!ds.length && !tl && kipDiLam) ? 'soat' : null]
+  }))
+  const soCanSoat = [...mucTheoNguoi.values()].filter(m => m === 'soat').length
+  const coMuc = (m: MucChuY) => [...mucTheoNguoi.values()].includes(m)
+
   return (
     <div className="bg-white rounded-xl border border-gray-200">
       <div className="px-4 py-3 border-b border-gray-200 flex items-center justify-between flex-wrap gap-2">
@@ -582,12 +615,31 @@ function ChiTietOKip({ o, bang, homNay }: { o: OKip; bang: BangCaKip; homNay: st
         <div className="text-sm font-semibold text-gray-800 mb-2">
           Thành viên kíp ngày này · {o.soCoPhien}/{o.soThanhVien} người có dòng công
           {soChoXacNhan > 0 && (
-            <> · <b className="font-bold text-gray-900">{soChoXacNhan} người chờ xác nhận</b> (in đậm bên dưới)</>
+            <> · <b className="font-bold text-red-700">{soChoXacNhan} người chờ xác nhận</b> (tô đỏ bên dưới)</>
           )}
           {soThieuLuot > 0 && (
-            <> · <b className="font-bold text-gray-900">{soThieuLuot} người thiếu lượt quẹt</b> (xử lý riêng, khung dưới)</>
+            <> · <b className="font-bold text-red-700">{soThieuLuot} người thiếu lượt quẹt</b> (xử lý riêng, khung dưới)</>
+          )}
+          {soCanSoat > 0 && (
+            <> · <span className="text-amber-800">{soCanSoat} người cần soát lại</span> (tô vàng)</>
           )}
         </div>
+        {(coMuc('xu_ly') || coMuc('soat')) && (
+          <div className="flex flex-wrap gap-x-5 gap-y-1 mb-2 text-xs text-gray-600">
+            {coMuc('xu_ly') && (
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden className={`inline-block w-3.5 h-3.5 rounded-sm border border-l-4 ${MAU_CHU_Y.xu_ly.o}`} />
+                Đỏ, in đậm: phải xác nhận / xử lý mới tính công
+              </span>
+            )}
+            {coMuc('soat') && (
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden className={`inline-block w-3.5 h-3.5 rounded-sm border border-l-4 ${MAU_CHU_Y.soat.o}`} />
+                Vàng: máy đã chốt mà thiếu lượt ra, hoặc kíp đi làm mà người đó không quẹt — hỏi lại ca trưởng
+              </span>
+            )}
+          </div>
+        )}
         {tlNgay.error ? (
           <div className="mb-2"><PageState error={tlNgay.error} onRetry={tlNgay.refetch} minHeight={60} /></div>
         ) : tlKip.length > 0 && (
@@ -597,7 +649,7 @@ function ChiTietOKip({ o, bang, homNay }: { o: OKip; bang: BangCaKip; homNay: st
           <table className="w-full text-sm min-w-[640px]">
             <thead>
               <tr className="bg-gray-50 text-gray-600 text-left">
-                <th className="px-3 py-2 font-medium">Người</th>
+                <th className="px-3 py-2 font-medium border-l-4 border-l-transparent">Người</th>
                 <th className="px-3 py-2 font-medium">Vào</th>
                 <th className="px-3 py-2 font-medium">Ra</th>
                 <th className="px-3 py-2 font-medium">Công</th>
@@ -605,48 +657,66 @@ function ChiTietOKip({ o, bang, homNay }: { o: OKip; bang: BangCaKip; homNay: st
               </tr>
             </thead>
             <tbody>
-              {thanhVien.map(({ t, ds }) => (
-                <tr key={t.employee_id} className="border-t border-gray-100 align-top">
-                  <td className={`px-3 py-2 text-gray-900 whitespace-nowrap ${ds.some(dam) || tlTheoNguoi.get(t.employee_id)?.canLam ? 'font-bold' : 'font-medium'}`}>
-                    {t.full_name}
-                  </td>
-                  {ds.length === 0 ? (
-                    tlTheoNguoi.get(t.employee_id)
-                      ? <td colSpan={4} className={`px-3 py-2 ${tlTheoNguoi.get(t.employee_id)!.canLam ? 'font-bold text-gray-900' : 'text-gray-600'}`}>{nhanThieuLuotNgan(tlTheoNguoi.get(t.employee_id)!)}</td>
-                      : <td colSpan={4} className="px-3 py-2 text-gray-400">Chưa có dòng công ngày này</td>
-                  ) : (
-                    <>
-                      <td className="px-3 py-2 tabular-nums whitespace-nowrap">
-                        {ds.map((p, i) => <div key={i} className={dam(p) ? 'font-bold text-gray-900' : undefined}>{gioMoc(p.check_in_time, o.ngay)}</div>)}
-                      </td>
-                      <td className="px-3 py-2 tabular-nums whitespace-nowrap">
-                        {ds.map((p, i) => <div key={i} className={dam(p) ? 'font-bold text-gray-900' : undefined}>{gioMoc(p.check_out_time, o.ngay)}</div>)}
-                      </td>
-                      <td className="px-3 py-2 tabular-nums">
-                        {ds.map((p, i) => (
-                          <div key={i} className={dam(p) ? 'font-bold text-gray-900' : undefined}>
-                            {p.shift_id ? `${tenCa(p.shift_id, false, bang.ca)} · ${fmtNum(p.work_units, 2)} công` : 'Chưa chốt'}
-                            {p.late_minutes ? <span className="text-amber-700"> · trễ {phutVN(p.late_minutes)}</span> : null}
-                            {p.early_leave_minutes ? <span className="text-amber-700"> · về sớm {phutVN(p.early_leave_minutes)}</span> : null}
-                          </div>
-                        ))}
-                      </td>
-                      <td className="px-3 py-2">
-                        {ds.map((p, i) => {
-                          const g = tachGhiChu(p)
-                          const cho = dam(p)
-                          return (
-                            <div key={i} className="leading-snug">
-                              <div className={cho ? 'font-bold text-gray-900' : 'text-gray-800'}>{g.trangThai}</div>
-                              {g.lyDo && <div className={`text-xs ${cho ? 'text-gray-700' : 'text-gray-500'}`}>{g.lyDo}</div>}
-                            </div>
+              {thanhVien.map(({ t, ds }) => {
+                const muc = mucTheoNguoi.get(t.employee_id) ?? null
+                const tl = tlTheoNguoi.get(t.employee_id)
+                return (
+                  <tr key={t.employee_id} className={`border-t border-gray-100 align-top ${muc ? MAU_CHU_Y[muc].dong : ''}`}>
+                    <td className={`px-3 py-2 whitespace-nowrap border-l-4 ${muc ? `${MAU_CHU_Y[muc].vach} ${MAU_CHU_Y[muc].chu}` : 'border-l-transparent text-gray-900'} ${muc === 'xu_ly' ? 'font-bold' : 'font-medium'}`}>
+                      {t.full_name}
+                    </td>
+                    {ds.length === 0 ? (
+                      tl
+                        ? <td colSpan={4} className={`px-3 py-2 ${tl.canLam ? `font-bold ${MAU_CHU_Y.xu_ly.chu}` : 'text-gray-600'}`}>{nhanThieuLuotNgan(tl)}</td>
+                        : muc === 'soat'
+                          ? (
+                            <td colSpan={4} className={`px-3 py-2 ${MAU_CHU_Y.soat.chu}`}>
+                              {o.ngay === homNay ? 'Chưa có lượt quẹt nào hôm nay' : 'Không có lượt quẹt nào ngày này'}
+                              {' '}— kíp có đi làm, hỏi lại ca trưởng (nghỉ, quên quẹt hay chưa có mã trên máy)
+                            </td>
                           )
-                        })}
-                      </td>
-                    </>
-                  )}
-                </tr>
-              ))}
+                          : <td colSpan={4} className="px-3 py-2 text-gray-400">Chưa có dòng công ngày này</td>
+                    ) : (
+                      <>
+                        <td className="px-3 py-2 tabular-nums whitespace-nowrap">
+                          {ds.map((p, i) => <div key={i} className={dam(p) ? 'font-bold text-gray-900' : undefined}><OGio ts={p.check_in_time} ngay={o.ngay} muc={mucPhien(p)} /></div>)}
+                        </td>
+                        <td className="px-3 py-2 tabular-nums whitespace-nowrap">
+                          {ds.map((p, i) => <div key={i} className={dam(p) ? 'font-bold text-gray-900' : undefined}><OGio ts={p.check_out_time} ngay={o.ngay} muc={mucPhien(p)} /></div>)}
+                        </td>
+                        <td className="px-3 py-2 tabular-nums">
+                          {ds.map((p, i) => (
+                            <div key={i} className={dam(p) ? 'font-bold text-gray-900' : undefined}>
+                              {p.shift_id ? `${tenCa(p.shift_id, false, bang.ca)} · ${fmtNum(p.work_units, 2)} công` : 'Chưa chốt'}
+                              {p.late_minutes ? <span className="text-amber-700"> · trễ {phutVN(p.late_minutes)}</span> : null}
+                              {p.early_leave_minutes ? <span className="text-amber-700"> · về sớm {phutVN(p.early_leave_minutes)}</span> : null}
+                            </div>
+                          ))}
+                        </td>
+                        <td className="px-3 py-2">
+                          {ds.map((p, i) => {
+                            const g = tachGhiChu(p)
+                            const mp = mucPhien(p)
+                            return (
+                              <div key={i} className="leading-snug">
+                                <div className={mp === 'xu_ly' ? `font-bold ${MAU_CHU_Y.xu_ly.chu}` : 'text-gray-800'}>
+                                  {g.trangThai}
+                                  {mp === 'soat' && (
+                                    <span className="ml-1.5 inline-block rounded px-1.5 py-px align-middle text-[11px] font-semibold bg-amber-200 text-amber-900">
+                                      Thiếu lượt ra
+                                    </span>
+                                  )}
+                                </div>
+                                {g.lyDo && <div className={`text-xs ${mp ? 'text-gray-700' : 'text-gray-500'}`}>{g.lyDo}</div>}
+                              </div>
+                            )
+                          })}
+                        </td>
+                      </>
+                    )}
+                  </tr>
+                )
+              })}
               {thanhVien.length === 0 && (
                 <tr><td colSpan={5} className="px-3 py-4 text-center text-gray-500">Kíp không có thành viên nào trong ngày này.</td></tr>
               )}

@@ -106,6 +106,13 @@ export type CanhBao =
   | 'can_giam_doc'  // luật 7: lần vượt thieuLuotToiDaThang — cần ảnh phiếu Giám đốc ký
   | 'khong_quet'    // luật 7: ngày kíp đi làm mà người này không quẹt lượt nào (phiên không giờ, chỉ có khi đã xác nhận)
 
+/**
+ * Câu bộ nạp ghi vào ghi chú khi MÁY TỰ CHỐT một phiên thiếu lượt ra theo lịch kíp (luật quên ra cũ — ngày công trước
+ * thieuLuotTuNgay). Màn Xác nhận ca kíp dò đúng câu này để tô vàng "cần soát lại"; phiên Hành chính đã chốt ("Hoàn thành
+ * ca" / "Về sớm thật") có ghi chú khác nên không bị tô. Đổi chữ thì dòng cũ trên ERP đổi theo ở lần nạp kế tiếp.
+ */
+export const GHI_TU_CHOT_THIEU_RA = 'Thiếu lượt ra — ca trưởng kiểm tra lại nếu cần.'
+
 /** Một phương án xếp ca để ca trưởng chọn (tốt nhất trước). */
 export interface PhuongAnCa {
   ca: CaMau[]   // 1 ca, hoặc 2 ca nối nhau
@@ -480,7 +487,7 @@ function xepMotPhien(pt0: PhienTho, caMau: CaMau[], L: LuatXepCa, tc: TuyChonXep
       cb.push('o_lai')
       ghi += ` Ở lại ${thoiLuong(so.phutOLai)} sau giờ hết ca — chỉ tính tăng ca khi có phiếu duyệt.`
     }
-    if (ra == null) { cb.push('thieu_luot_ra'); ghi += ' Thiếu lượt ra — ca trưởng kiểm tra lại nếu cần.' }
+    if (ra == null) { cb.push('thieu_luot_ra'); ghi += ` ${GHI_TU_CHOT_THIEU_RA}` }
     return {
       ...khung, ngay: u.ngay, ca, cong: ca.cong, ...so, trangThai: 'da_chot', canhBao: cb,
       phuongAn: [{ ca: [ca], ngay: u.ngay, moTa: ca.ten, lech: 0 }],

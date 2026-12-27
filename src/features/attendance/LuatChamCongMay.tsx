@@ -3,7 +3,8 @@
 // File: src/features/attendance/LuatChamCongMay.tsx · dùng ở CrewShiftConfirmPage
 // ============================================================================
 // Luật chốt 27/12/2026, ban hành 01/2027 (CLAUDE.md › "Luật công máy ban hành 01/2027"). Dòng IN ĐẬM = trường hợp Hành
-// chính phải xác nhận (yêu cầu "tô đen những dòng cần xác nhận"); bảng thành viên của màn dùng cùng quy ước.
+// chính phải xác nhận (yêu cầu "tô đen những dòng cần xác nhận"); bảng thành viên của màn dùng cùng quy ước, thêm màu
+// (yêu cầu 27/12 "những người cần chú ý thì cho màu vào"): đỏ = phải xác nhận, vàng = cần soát lại.
 // Mọi ngưỡng đọc từ LUAT_XEP_CA, cặp hai ca đọc từ capHaiCa (qua cacCapHaiCa) — đổi luật ở lib thì chữ ở đây đổi theo.
 // Viết theo ĐÚNG bộ xếp ca đang chạy: kíp đã có ca ngày đó → ra muộn tới 4 giờ, ra sớm không quá 1 giờ vẫn chốt theo ca kíp
 // (ghi giờ ở lại / phút về sớm); ra sớm hơn 1 giờ, hoặc quẹt thêm mà thiếu lượt ra → chờ xác nhận kể cả khi kíp đã có ca
@@ -118,7 +119,9 @@ export default function LuatChamCongMay({ ca, tenBoPhan }: { ca: CaCuaBoPhan[]; 
           {mo && (
             <p className="text-sm text-gray-600 mt-1">
               <b className="font-bold text-gray-900">Dòng in đậm</b> là trường hợp Hành chính phải xác nhận, trong ngày hoặc
-              hôm sau. Phiên đang chờ xác nhận và lần thiếu lượt quẹt chưa xử lý đều chưa được tính công.
+              hôm sau. Phiên đang chờ xác nhận và lần thiếu lượt quẹt chưa xử lý đều chưa được tính công. Trong bảng thành viên
+              của từng kíp: <b className="font-bold text-red-700">tô đỏ</b> = phải xác nhận,{' '}
+              <span className="text-amber-800">tô vàng</span> = cần soát lại với ca trưởng.
             </p>
           )}
         </div>
@@ -248,10 +251,11 @@ export default function LuatChamCongMay({ ca, tenBoPhan }: { ca: CaCuaBoPhan[]; 
                 <li>
                   Bấm vào ô kíp, xem bảng thành viên.{' '}
                   <b className="font-bold text-gray-900">
-                    Ai còn ở tình trạng “{CHO_XN}”: hỏi ca trưởng, rồi xác nhận ở {trangMay}, tab “Xác nhận từng người”
+                    Ai tô đỏ, tình trạng “{CHO_XN}”: hỏi ca trưởng, rồi xác nhận ở {trangMay}, tab “Xác nhận từng người”
                   </b>
                   . Chọn “Hoàn thành ca” (tính đủ công của ca), “Về sớm thật” (chốt ca, ghi phút về sớm) hoặc “Giờ vào thật”
-                  (người đăng ký khuôn mặt giữa ca).
+                  (người đăng ký khuôn mặt giữa ca). Ai tô vàng (máy đã chốt mà thiếu lượt ra, hoặc kíp đi làm mà người đó
+                  không quẹt): hỏi lại ca trưởng cho chắc.
                 </li>
                 <li>
                   <b className="font-bold text-gray-900">Thiếu lượt quẹt</b>: người quên quẹt hiện ở khung vàng “Thiếu lượt

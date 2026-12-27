@@ -438,7 +438,10 @@ không bắt buộc CCCD, in phiếu nhiệt 80mm. Xem [docs/CAN_MU_LE_KE_HOACH.
   chốt ca, ghi số phút theo ngưỡng của từng ca (bảng `shifts`); trừ hay không do HCNS quyết ở bảng công. ④ Ngày làm 2 ca: như mục trên.
   ⑤ Sổ ghép mã máy + xác nhận từng người nằm trên ERP (`mcc_people`, `mcc_xac_nhan`), không còn file trên máy tính trạm.
   Khung luật cho Hành chính ở đầu màn Xác nhận ca kíp (`LuatChamCongMay.tsx`: số đọc từ `LUAT_XEP_CA`, cặp 2 ca từ `capHaiCa`, mức
-  trễ/về sớm 15' gõ tay theo bảng `shifts`) — đổi luật thì soát chữ ở đó. Quy ước màn: IN ĐẬM = phải xác nhận.
+  trễ/về sớm 15' gõ tay theo bảng `shifts`) — đổi luật thì soát chữ ở đó. Quy ước màn: IN ĐẬM = phải xác nhận; bảng thành
+  viên kíp còn tô MÀU (`MAU_CHU_Y` ở CrewShiftConfirmPage): ĐỎ + in đậm = phải xác nhận / xử lý mới có công · VÀNG = cần soát
+  (máy tự chốt mà thiếu lượt ra — dò câu `GHI_TU_CHOT_THIEU_RA` của lib, đừng gõ lại chữ; trước ngày luật 7 thêm người không
+  quẹt lượt nào khi ≥ nửa kíp có dòng công).
 - **Luật 7 — THIẾU LƯỢT QUẸT (owner chốt 27/12/2026, ngày công từ `LUAT_XEP_CA.thieuLuotTuNgay` = 01/01/2027; trước đó vẫn luật ① cũ)**:
   một "lần" = quên vào · quên ra · kíp đi làm mà người đó KHÔNG quẹt lượt nào; ĐẾM CHUNG cả ba kiểu, theo tháng của ngày công. Lần thiếu
   lượt KHÔNG tự tính công theo ca kíp (trạng thái `thieu_luot`, 0 công; luật ① tự chốt quên ra tối đa 2 lần chỉ còn cho ngày trước mốc):

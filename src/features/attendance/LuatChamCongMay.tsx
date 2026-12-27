@@ -8,6 +8,8 @@
 // Viết theo ĐÚNG bộ xếp ca đang chạy: kíp đã có ca ngày đó → ra muộn tới 4 giờ, ra sớm không quá 1 giờ vẫn chốt theo ca kíp
 // (ghi giờ ở lại / phút về sớm); ra sớm hơn 1 giờ, hoặc quẹt thêm mà thiếu lượt ra → chờ xác nhận kể cả khi kíp đã có ca
 // (owner chốt 27/12/2026; xác nhận "Về sớm thật" giữ phút về sớm, "Hoàn thành ca" cho đủ công).
+// Mục 1 = luật 7 THIẾU LƯỢT QUẸT (owner chốt 27/12/2026, ngày công từ L.thieuLuotTuNgay): quên vào · quên ra · không quẹt lượt
+// nào, đếm chung theo tháng; 0 công tới khi Hành chính nhắc + xác nhận ca (lần 1–2) / ảnh phiếu Giám đốc ký (từ lần 3).
 // ============================================================================
 
 import { useMemo, useState } from 'react'
@@ -25,6 +27,8 @@ const L = LUAT_XEP_CA
 const TRE_VE_SOM_PHUT = 15
 const KHOA_THU_GON = 'ca_kip_luat_thu_gon'
 const CHO_XN = TRANG_THAI_PHIEN_LABEL.cho_xac_nhan
+const TOI_DA = L.thieuLuotToiDaThang
+const NGAY_LUAT7 = L.thieuLuotTuNgay.split('-').reverse().join('/')
 const NHAN = 'text-xs font-medium uppercase tracking-wide text-gray-500'
 const LINK = 'text-emerald-800 underline underline-offset-2 hover:text-emerald-900'
 
@@ -32,12 +36,15 @@ const LINK = 'text-emerald-800 underline underline-offset-2 hover:text-emerald-9
 const NHAC_NLD: { text: string; xn?: boolean }[] = [
   { text: 'Mỗi ca quẹt mặt 2 lần: lúc vào và lúc ra.' },
   {
-    text: `Quên quẹt ra: hệ thống tự tính công tối đa ${L.quenRaToiDaThang} lần mỗi tháng. Từ lần thứ ${L.quenRaToiDaThang + 1} `
-      + 'phải chờ ca trưởng xác nhận mới có công.',
+    text: 'Quên quẹt vào, quên quẹt ra, hoặc đi làm mà không quẹt lượt nào: ngày đó CHƯA có công. Mỗi lần quên Hành chính '
+      + 'sẽ nhắc nhở và xác nhận ca thì mới có công.',
     xn: true,
   },
-  { text: 'Quẹt thêm giữa ca mà không quẹt ra: phải chờ ca trưởng xác nhận mới có công.', xn: true },
-  { text: 'Quên quẹt vào: luôn phải chờ ca trưởng xác nhận mới có công.', xn: true },
+  {
+    text: `Quên từ lần thứ ${TOI_DA + 1} trong tháng (cộng chung cả ba kiểu): phải có quyết định của GIÁM ĐỐC trên phiếu ký tay `
+      + 'mới có công ngày đó.',
+    xn: true,
+  },
   {
     text: `Về trước giờ hết ca hơn ${thoiLuong(L.raTruocHetCaPhut)}: vẫn quẹt mặt lúc về, rồi chờ ca trưởng xác nhận mới có công.`,
     xn: true,
@@ -111,7 +118,7 @@ export default function LuatChamCongMay({ ca, tenBoPhan }: { ca: CaCuaBoPhan[]; 
           {mo && (
             <p className="text-sm text-gray-600 mt-1">
               <b className="font-bold text-gray-900">Dòng in đậm</b> là trường hợp Hành chính phải xác nhận, trong ngày hoặc
-              hôm sau. Phiên đang chờ xác nhận chưa được tính công.
+              hôm sau. Phiên đang chờ xác nhận và lần thiếu lượt quẹt chưa xử lý đều chưa được tính công.
             </p>
           )}
         </div>
@@ -146,20 +153,36 @@ export default function LuatChamCongMay({ ca, tenBoPhan }: { ca: CaCuaBoPhan[]; 
             <div>
               <h3 className={NHAN}>Các trường hợp</h3>
               <ol className="mt-2 space-y-4 text-sm">
-                <Muc so={1} ten="Quên quẹt ra">
+                <Muc so={1} ten="Thiếu lượt quẹt">
                   <Dong>
-                    Quá giờ hết ca {thoiLuong(L.raSauHetCaPhut)} mà chưa có lượt ra: tự chốt theo ca của kíp, ghi “thiếu lượt
-                    ra”. Mỗi người được tự chốt tối đa {L.quenRaToiDaThang} lần một tháng.
+                    Một lần thiếu lượt: quên quẹt vào (chỉ có lượt ra), quên quẹt ra (quá giờ hết ca {thoiLuong(L.raSauHetCaPhut)}
+                    chưa có lượt ra), hoặc kíp đi làm mà người đó không quẹt lượt nào. Đếm chung cả ba kiểu, theo tháng của ngày công.
                   </Dong>
-                  <Dong xn>Quên quẹt ra từ lần thứ {L.quenRaToiDaThang + 1} trong tháng → chờ xác nhận.</Dong>
                   <Dong xn>
-                    Có quẹt thêm trong {thoiLuong(L.phienNganNhatPhut)} sau lượt vào (máy không coi là lượt ra) mà không có
-                    lượt ra → chờ xác nhận, vì lần quẹt đó có thể là lúc về.
+                    Lần thiếu lượt KHÔNG tính công theo ca kíp (0 công) cho tới khi Hành chính xử lý ở {trangMay}, tab “Thiếu
+                    lượt quẹt”. Lần 1–{TOI_DA} trong tháng: đánh dấu đã nhắc nhở người đó + xác nhận ca (“Hoàn thành ca” hoặc
+                    “Về sớm thật”).
+                  </Dong>
+                  <Dong xn>
+                    Từ lần thứ {TOI_DA + 1}: đánh dấu đã nhắc + quyết định của Giám đốc. Cuối tháng in “Phiếu trình Giám đốc”,
+                    Giám đốc đánh dấu duyệt / không duyệt từng dòng và ký, Hành chính chụp ảnh phiếu đã ký tải lên. Không duyệt
+                    = 0 công.
+                  </Dong>
+                  <Dong>
+                    Ngày không quẹt mà người đó không đi làm: chọn “không đi làm” kèm lý do → không tính lần. Ngày có đơn nghỉ
+                    hoặc công tác đã duyệt không tính. Dưới nửa kíp quẹt thì coi như kíp nghỉ, không xét ai.
+                  </Dong>
+                  <Dong>
+                    Có quẹt thêm trong {thoiLuong(L.phienNganNhatPhut)} sau lượt vào mà không có lượt ra: nếu lần quẹt đó là
+                    giờ về thật thì chọn “Về sớm thật” → không tính là thiếu lượt.
+                  </Dong>
+                  <Dong>
+                    Ngày công trước {NGAY_LUAT7} (chạy thử) theo luật cũ: quên quẹt ra tự chốt theo ca kíp tối đa{' '}
+                    {L.quenRaToiDaThang} lần một tháng, quên quẹt vào chờ xác nhận ở tab “Xác nhận từng người”.
                   </Dong>
                 </Muc>
 
                 <Muc so={2} ten="Không rõ ca">
-                  <Dong xn>Quên quẹt vào (chỉ có lượt ra) → chờ xác nhận.</Dong>
                   <Dong xn>
                     Giờ vào không gần giờ vào ca nào (sớm hơn {thoiLuong(L.vaoSomToiDaPhut)} hoặc trễ hơn{' '}
                     {thoiLuong(L.vaoTreToiDaPhut)}) → chờ xác nhận.
@@ -229,6 +252,11 @@ export default function LuatChamCongMay({ ca, tenBoPhan }: { ca: CaCuaBoPhan[]; 
                   </b>
                   . Chọn “Hoàn thành ca” (tính đủ công của ca), “Về sớm thật” (chốt ca, ghi phút về sớm) hoặc “Giờ vào thật”
                   (người đăng ký khuôn mặt giữa ca).
+                </li>
+                <li>
+                  <b className="font-bold text-gray-900">Thiếu lượt quẹt</b>: người quên quẹt hiện ở khung vàng “Thiếu lượt
+                  quẹt” trong ô kíp và ở tab cùng tên của {trangMay}. Nhắc nhở người đó, bấm “Xử lý”: đánh dấu đã nhắc + chọn ca
+                  (lần 1–{TOI_DA}). Từ lần {TOI_DA + 1}: cuối tháng in phiếu trình Giám đốc, tải ảnh phiếu đã ký lên.
                 </li>
                 <li>
                   Người mới đăng ký khuôn mặt: ghép mã máy với nhân viên ở tab “Mã trên máy” của {trangMay}. Chưa ghép thì

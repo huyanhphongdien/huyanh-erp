@@ -24,6 +24,7 @@ import { useCaKipMe } from '../../hooks/useCaKipMe'
 import { TRANG_THAI_PHIEN_LABEL } from '../../lib/xepCaMayChamCong'
 import { CHAM_MAY_BAT_DAU } from '../../services/monthlyTimesheetService'
 import LuatChamCongMay from './LuatChamCongMay'
+import { KhoiThieuLuotNgay, nhanThieuLuotNgan, useThieuLuotNgay } from './ThieuLuotQuet'
 import {
   caKipService, CA_KIP_TRANG_THAI_COLORS, CA_KIP_TRANG_THAI_LABELS, coGoiY, daXacNhan, dichLoiCaKip, haiCaHopLe, tenCa,
   tenCaNgay, thanhVienNgay, trangThaiNgayKip,
@@ -66,6 +67,9 @@ function tachGhiChu(p: PhienCong): { trangThai: string; lyDo: string } {
 
 /** Phiên đang chờ xác nhận (bộ nạp ghi trạng thái ở cuối dòng 1 ghi chú) — in đậm, cùng quy ước với khung luật */
 const choXacNhan = (p: PhienCong) => tachGhiChu(p).trangThai === TRANG_THAI_PHIEN_LABEL.cho_xac_nhan
+/** Phiên thiếu lượt quẹt (luật 7, từ 01/01/2027) — chừa ra khỏi ca kíp, xử lý riêng từng người; cũng in đậm */
+const thieuLuot = (p: PhienCong) => tachGhiChu(p).trangThai === TRANG_THAI_PHIEN_LABEL.thieu_luot
+const dam = (p: PhienCong) => choXacNhan(p) || thieuLuot(p)
 
 interface OKip {
   kip: KipCa
@@ -422,6 +426,14 @@ function ChiTietOKip({ o, bang, homNay }: { o: OKip; bang: BangCaKip; homNay: st
       })
   }, [bang, o.kip.id, o.ngay])
   const soChoXacNhan = thanhVien.filter(({ ds }) => ds.some(choXacNhan)).length
+  // Thiếu lượt quẹt của các thành viên kíp ngày này (bộ nạp đếm theo tháng) — không tính theo ca kíp
+  const tlNgay = useThieuLuotNgay(o.ngay)
+  const tlKip = useMemo(() => {
+    const ids = new Set(thanhVien.map(x => x.t.employee_id))
+    return tlNgay.dong.filter(d => ids.has(d.tl.employee_id))
+  }, [tlNgay.dong, thanhVien])
+  const tlTheoNguoi = useMemo(() => new Map(tlKip.map(d => [d.tl.employee_id, d])), [tlKip])
+  const soThieuLuot = new Set(tlKip.filter(d => d.lan != null).map(d => d.tl.employee_id)).size
 
   const chiTiet = n?.suggested_detail
   const tuongLai = o.ngay > homNay
@@ -572,7 +584,15 @@ function ChiTietOKip({ o, bang, homNay }: { o: OKip; bang: BangCaKip; homNay: st
           {soChoXacNhan > 0 && (
             <> · <b className="font-bold text-gray-900">{soChoXacNhan} người chờ xác nhận</b> (in đậm bên dưới)</>
           )}
+          {soThieuLuot > 0 && (
+            <> · <b className="font-bold text-gray-900">{soThieuLuot} người thiếu lượt quẹt</b> (xử lý riêng, khung dưới)</>
+          )}
         </div>
+        {tlNgay.error ? (
+          <div className="mb-2"><PageState error={tlNgay.error} onRetry={tlNgay.refetch} minHeight={60} /></div>
+        ) : tlKip.length > 0 && (
+          <div className="mb-2"><KhoiThieuLuotNgay may={tlNgay.may} dong={tlKip} /></div>
+        )}
         <div className="overflow-x-auto rounded-lg border border-gray-200">
           <table className="w-full text-sm min-w-[640px]">
             <thead>
@@ -587,22 +607,24 @@ function ChiTietOKip({ o, bang, homNay }: { o: OKip; bang: BangCaKip; homNay: st
             <tbody>
               {thanhVien.map(({ t, ds }) => (
                 <tr key={t.employee_id} className="border-t border-gray-100 align-top">
-                  <td className={`px-3 py-2 text-gray-900 whitespace-nowrap ${ds.some(choXacNhan) ? 'font-bold' : 'font-medium'}`}>
+                  <td className={`px-3 py-2 text-gray-900 whitespace-nowrap ${ds.some(dam) || tlTheoNguoi.get(t.employee_id)?.canLam ? 'font-bold' : 'font-medium'}`}>
                     {t.full_name}
                   </td>
                   {ds.length === 0 ? (
-                    <td colSpan={4} className="px-3 py-2 text-gray-400">Chưa có dòng công ngày này</td>
+                    tlTheoNguoi.get(t.employee_id)
+                      ? <td colSpan={4} className={`px-3 py-2 ${tlTheoNguoi.get(t.employee_id)!.canLam ? 'font-bold text-gray-900' : 'text-gray-600'}`}>{nhanThieuLuotNgan(tlTheoNguoi.get(t.employee_id)!)}</td>
+                      : <td colSpan={4} className="px-3 py-2 text-gray-400">Chưa có dòng công ngày này</td>
                   ) : (
                     <>
                       <td className="px-3 py-2 tabular-nums whitespace-nowrap">
-                        {ds.map((p, i) => <div key={i} className={choXacNhan(p) ? 'font-bold text-gray-900' : undefined}>{gioMoc(p.check_in_time, o.ngay)}</div>)}
+                        {ds.map((p, i) => <div key={i} className={dam(p) ? 'font-bold text-gray-900' : undefined}>{gioMoc(p.check_in_time, o.ngay)}</div>)}
                       </td>
                       <td className="px-3 py-2 tabular-nums whitespace-nowrap">
-                        {ds.map((p, i) => <div key={i} className={choXacNhan(p) ? 'font-bold text-gray-900' : undefined}>{gioMoc(p.check_out_time, o.ngay)}</div>)}
+                        {ds.map((p, i) => <div key={i} className={dam(p) ? 'font-bold text-gray-900' : undefined}>{gioMoc(p.check_out_time, o.ngay)}</div>)}
                       </td>
                       <td className="px-3 py-2 tabular-nums">
                         {ds.map((p, i) => (
-                          <div key={i} className={choXacNhan(p) ? 'font-bold text-gray-900' : undefined}>
+                          <div key={i} className={dam(p) ? 'font-bold text-gray-900' : undefined}>
                             {p.shift_id ? `${tenCa(p.shift_id, false, bang.ca)} · ${fmtNum(p.work_units, 2)} công` : 'Chưa chốt'}
                             {p.late_minutes ? <span className="text-amber-700"> · trễ {phutVN(p.late_minutes)}</span> : null}
                             {p.early_leave_minutes ? <span className="text-amber-700"> · về sớm {phutVN(p.early_leave_minutes)}</span> : null}
@@ -612,7 +634,7 @@ function ChiTietOKip({ o, bang, homNay }: { o: OKip; bang: BangCaKip; homNay: st
                       <td className="px-3 py-2">
                         {ds.map((p, i) => {
                           const g = tachGhiChu(p)
-                          const cho = choXacNhan(p)
+                          const cho = dam(p)
                           return (
                             <div key={i} className="leading-snug">
                               <div className={cho ? 'font-bold text-gray-900' : 'text-gray-800'}>{g.trangThai}</div>

@@ -21,6 +21,12 @@
 //     kíp + cờ "thiếu lượt ra"; mỗi người tối đa 2 lần / tháng (theo ngày công) — từ lần quên ra thứ 3 → chờ xác nhận.
 //     Phiên thiếu ra mà CÓ quẹt thêm sau giờ vào (chưa đủ 3 giờ nên không phải lượt ra) thì không tự chốt: lượt đó có thể
 //     là giờ về thật (về sớm) → chờ xác nhận (cùng ngày 27/12/2026).
+//     → Từ ngày công thieuLuotTuNgay (01/01/2027) luật 6 nhường cho luật 7.
+//  7. Thiếu lượt quẹt (owner chốt 27/12/2026, áp cho ngày công từ 01/01/2027 — apLuatThieuLuot): không quẹt lượt nào trong
+//     ngày kíp đi làm, quên quẹt vào, quên quẹt ra — ba kiểu đếm CHUNG theo tháng của ngày công. Người thiếu lượt bị tách khỏi
+//     xác nhận ca kíp: KHÔNG tự tính công theo ca của kíp (kể cả quên ra lần 1–2). Lần 1–2 → Hành chính nhắc nhở (đánh dấu
+//     "đã nhắc") rồi xác nhận ca; từ lần 3 → thêm ảnh phiếu Giám đốc ký (in cuối tháng). Ngày không quẹt mà Hành chính ghi
+//     "nghỉ có lý do" (công nhân không có tài khoản ERP nên ít khi có đơn nghỉ trên ERP) thì không tính lần.
 //
 // Ghép vào/ra (đi lần lượt theo thời gian, từng người):
 //  - Các lượt cách nhau ≤ 30 phút là MỘT lần quẹt (bấm lặp): giờ vào lấy lượt đầu, giờ ra lấy lượt cuối.
@@ -78,6 +84,9 @@ export const LUAT_XEP_CA = {
   baoOLaiTuPhut: 30,            // ở lại sau giờ hết ca từ 30' mới ghi "ở lại"
   cachBietDiem: 20,             // hai ca cùng khớp mà điểm lệch chênh < 20 → không tự chọn
   quenRaToiDaThang: 2,          // quên quẹt ra quá số lần này / tháng → lần sau không tự chốt theo lịch kíp, chờ xác nhận
+                                // (luật 6 — chỉ còn cho ngày công TRƯỚC thieuLuotTuNgay)
+  thieuLuotTuNgay: '2027-01-01', // luật 7 (thiếu lượt quẹt) áp cho ngày công từ ngày này
+  thieuLuotToiDaThang: 2,       // lần thiếu lượt 1–2 / tháng: Hành chính nhắc + xác nhận ca; từ lần 3: ảnh phiếu Giám đốc ký
 }
 export type LuatXepCa = typeof LUAT_XEP_CA
 
@@ -85,6 +94,7 @@ export type TrangThaiPhien =
   | 'dang_lam'      // đã vào, chưa có lượt ra — chưa tính công
   | 'da_chot'       // đã xếp được ca
   | 'cho_xac_nhan'  // ca trưởng phải xác nhận (ra giữa hai ca, thiếu ra, 2 ca liền, lệch lịch kíp…)
+  | 'thieu_luot'    // luật 7: thiếu lượt quẹt — chưa tính công tới khi Hành chính nhắc + xác nhận (từ lần 3: ảnh phiếu Giám đốc)
 
 export type CanhBao =
   | 'vao_tre' | 've_som' | 'o_lai' | 'thieu_luot_ra' | 'thieu_luot_vao' | 'quet_them'
@@ -92,6 +102,9 @@ export type CanhBao =
   | 'vao_ngoai_gio_ca' | 'ra_qua_som' | 'o_lai_qua_lau' | 'khop_nhieu_ca'
   | 'doi_kip'  // đổi ca ngày ↔ ca đêm so với phiên ngay trước — nếu không đổi kíp thì có thể đã quên quẹt
   | 'quen_ra_nhieu_lan'  // quên quẹt ra quá quenRaToiDaThang lần trong tháng → không tự chốt nữa, chờ xác nhận
+  | 'thieu_luot'    // luật 7: một lần thiếu lượt quẹt (đã tính công hay chưa)
+  | 'can_giam_doc'  // luật 7: lần vượt thieuLuotToiDaThang — cần ảnh phiếu Giám đốc ký
+  | 'khong_quet'    // luật 7: ngày kíp đi làm mà người này không quẹt lượt nào (phiên không giờ, chỉ có khi đã xác nhận)
 
 /** Một phương án xếp ca để ca trưởng chọn (tốt nhất trước). */
 export interface PhuongAnCa {
@@ -120,6 +133,8 @@ export interface PhienLam {
   phutVeSom: number
   phutOLai: number          // ra sau giờ hết ca — chỉ thành tăng ca khi có phiếu duyệt
   trangThaiCong: 'present' | 'late' | 'early_leave' | 'late_and_early'
+  /** Bộ nạp đặt khi áp lời chốt ca của Hành chính ("Hoàn thành ca" / "Về sớm thật") — luật 7 phân biệt với phiên máy tự chốt */
+  hcChot?: 'hoan_thanh_ca' | 've_som_that'
 }
 
 /** Phiên ca trưởng / HCNS đã xác nhận (hoặc sửa tay): giữ nguyên, không ghép lại. */
@@ -646,10 +661,11 @@ export function xepCaMotNguoi(luot: number[], caMau: CaMau[], tc: TuyChonXepCa):
   // ngày công, theo thứ tự thời gian — chạy lại cùng dữ liệu cùng kết quả. Quá L.quenRaToiDaThang lần thì phiên tự chốt
   // chuyển sang chờ xác nhận; phương án giữ đúng ca theo lịch để "hoàn thành ca" một chạm. Làm SAU vòng đổi kíp để
   // không đổi cách soát đổi kíp; suyCaKip chấm phiên thiếu ra như nhau dù đã chốt hay chờ (0,5 điểm) nên suy ca kíp không đổi.
+  // Chỉ còn cho ngày công TRƯỚC L.thieuLuotTuNgay — từ ngày đó luật 7 (apLuatThieuLuot, bộ nạp gọi sau khi áp xác nhận) thay.
   const quenRa = new Map<string, number>()
   for (let i = 0; i < kq.length; i++) {
     const p = kq[i]
-    if (p.vao == null || !p.canhBao.includes('thieu_luot_ra')) continue
+    if (p.vao == null || !p.canhBao.includes('thieu_luot_ra') || p.ngay >= L.thieuLuotTuNgay) continue
     const thang = p.ngay.slice(0, 7)
     const lan = (quenRa.get(thang) ?? 0) + 1
     quenRa.set(thang, lan)
@@ -703,9 +719,229 @@ export function chotTheoGioMay(p: PhienLam, ca: CaMau, loi: string, luat: Partia
   }
 }
 
+/**
+ * "Hoàn thành ca" — ca trưởng / HC xác nhận người đó làm ĐỦ ca `ca`: chốt ca đó, đủ công + giờ chuẩn, không trễ / về sớm,
+ * GIỮ giờ máy (để soát). Dùng cả cho ngày KHÔNG quẹt lượt nào (luật 7 — phiên không giờ). Không đặt cờ hcChot: bộ nạp đặt
+ * khi đây là lời của Hành chính.
+ */
+export function hoanThanhCa(p: PhienLam, ca: CaMau, loi: string): PhienLam {
+  const may = p.vao != null && p.ra != null ? `vào ${gioVN(p.vao)}, ra ${gioVN(p.ra)}`
+    : p.vao != null ? `vào ${gioVN(p.vao)}, không có lượt ra`
+    : p.ra != null ? `ra ${gioVN(p.ra)}, không có lượt vào` : 'không có lượt quẹt nào'
+  return {
+    ...p, trangThai: 'da_chot', ca, phuongAn: [],
+    cong: ca.cong, phutLam: Math.round(ca.gioChuan * 60), phutTre: 0, phutVeSom: 0, phutOLai: 0, trangThaiCong: 'present',
+    lyDo: `${ca.ten} — ${loi} (tính đủ ca). Máy: ${may}.`,
+  }
+}
+
+// ── Luật 7: thiếu lượt quẹt (owner chốt 27/12/2026, áp cho ngày công từ LUAT_XEP_CA.thieuLuotTuNgay) ─────────────────
+// Một "lần" = một phiên thiếu lượt (quên vào / quên ra) hoặc một ngày kíp đi làm mà người đó không quẹt lượt nào. Đếm chung
+// ba kiểu, theo tháng của ngày công, theo thứ tự thời gian. Phiên thiếu lượt KHÔNG tự tính công theo ca kíp:
+//   lần 1–thieuLuotToiDaThang: Hành chính đánh dấu "đã nhắc" + xác nhận ca ("Hoàn thành ca" / "Về sớm thật");
+//   từ lần kế tiếp: "đã nhắc" + quyết định Giám đốc DUYỆT có ảnh phiếu ký (phiếu in cuối tháng). Giám đốc không duyệt = 0 công.
+// Ngày không quẹt mà Hành chính ghi "không đi làm" → không tính lần (bộ nạp đã bỏ sẵn ngày có đơn nghỉ đã duyệt).
+
+export type LoaiThieuLuot = 'khong_quet' | 'quen_vao' | 'quen_ra'
+export const LOAI_THIEU_LUOT_LABEL: Record<LoaiThieuLuot, string> = {
+  khong_quet: 'Không quẹt lượt nào',
+  quen_vao: 'Quên quẹt vào',
+  quen_ra: 'Quên quẹt ra',
+}
+
+/** Kiểu thiếu lượt của một phiên (null = đủ lượt, hoặc còn đang trong giờ làm). Phiên "Về sớm thật" lấy lần quẹt thêm làm
+ *  giờ ra thì đã có giờ ra → không còn là thiếu lượt (lần quẹt đó chính là giờ về). */
+export function loaiThieuLuot(p: PhienLam): LoaiThieuLuot | null {
+  if (p.vao == null && p.ra == null) return 'khong_quet'
+  if (p.vao == null) return 'quen_vao'
+  if (p.ra == null && p.canhBao.includes('thieu_luot_ra')) return 'quen_ra'
+  return null
+}
+
+/** Ngày người này PHẢI quẹt — bộ nạp tính (kíp có ca và ca đã hết, người đã có lượt quẹt từ trước, không có đơn nghỉ duyệt,
+ *  ngày chưa khoá tay, kíp hôm đó đủ người quẹt). ca = các ca của kíp ngày đó (ngày 2 ca: ca sớm trước). */
+export interface NgayPhaiQuet { ngay: string; ca: CaMau[] }
+
+/** Việc Hành chính / Giám đốc đã làm cho MỘT người × MỘT ngày công (bộ nạp đọc từ ERP). */
+export interface XuLyThieuLuot {
+  daNhac?: string | null   // đã nhắc nhở người lao động (ai · lúc nào · ghi chú) — có = đã nhắc
+  nghi?: string | null     // ngày đó KHÔNG đi làm (lý do) — chỉ xét cho ngày không quẹt; có = không tính lần
+  chotCa?: { kieu: 'du_ca' | 've_som'; ca: string; loi: string } | null  // lời chốt ca — dựng phiên cho ngày không quẹt
+  giamDoc?: { ketQua: 'duyet' | 'khong_duyet'; ca: string | null; loi: string } | null  // quyết định Giám đốc (ảnh phiếu ký)
+}
+
+export type VuongThieuLuot = 'chua_nhac' | 'chua_xac_nhan' | 'cho_giam_doc' | 'giam_doc_khong_duyet'
+export const VUONG_THIEU_LUOT_LABEL: Record<VuongThieuLuot, string> = {
+  chua_nhac: 'Chưa nhắc nhở',
+  chua_xac_nhan: 'Chưa xác nhận ca',
+  cho_giam_doc: 'Chờ ảnh phiếu Giám đốc ký',
+  giam_doc_khong_duyet: 'Giám đốc không duyệt — không tính công',
+}
+
+/**
+ * Còn thiếu bước nào thì một lần thiếu lượt mới được tính công — MỘT luật cho bộ nạp và màn Hành chính. [] = đủ (hoặc ngày
+ * nghỉ, lan = null). chotCa = có lời chốt ca của Hành chính áp được; coCa = biết ca để tính khi Giám đốc duyệt (ca ghi trên
+ * quyết định, hoặc ca gợi ý theo lịch kíp).
+ */
+export function buocThieuLuot(
+  x: { lan: number | null; daNhac: boolean; chotCa: boolean; giamDoc: 'duyet' | 'khong_duyet' | null; coCa: boolean },
+  luat: Partial<LuatXepCa> = {},
+): VuongThieuLuot[] {
+  if (x.lan == null) return []
+  if (x.giamDoc === 'khong_duyet') return ['giam_doc_khong_duyet']
+  const L: LuatXepCa = { ...LUAT_XEP_CA, ...luat }
+  const thieu: VuongThieuLuot[] = []
+  if (!x.daNhac) thieu.push('chua_nhac')
+  const gdDuyet = x.giamDoc === 'duyet'
+  if (x.lan > L.thieuLuotToiDaThang) {
+    if (!gdDuyet) thieu.push('cho_giam_doc')
+    else if (!x.chotCa && !x.coCa) thieu.push('chua_xac_nhan')
+  } else if (!x.chotCa && !(gdDuyet && x.coCa)) thieu.push('chua_xac_nhan')
+  return thieu
+}
+
+/** Một lần thiếu lượt quẹt của một người (bộ nạp ghi lên ERP để màn Hành chính đọc). */
+export interface LanThieuLuot {
+  ngay: string
+  moc: number                 // giờ vào / giờ ra của phiên; ngày không quẹt = giờ bắt đầu ca của kíp
+  loai: LoaiThieuLuot
+  lan: number | null          // lần thứ mấy trong tháng (theo ngày công); null = ngày không đi làm (không tính)
+  canGiamDoc: boolean         // lần > thieuLuotToiDaThang
+  caGoiY: string | null       // mã ca gợi ý để xác nhận một chạm (ca theo lịch kíp / phương án đầu / ca đã chốt)
+  gioMay: string              // 'vào 05:50, không có lượt ra' …
+  daTinhCong: boolean
+  caTinh: string | null       // ca đã tính công (khi daTinhCong)
+  cong: number
+  vuong: VuongThieuLuot[]     // còn thiếu bước nào ([] khi đã tính công hoặc ngày nghỉ)
+  lyDo: string
+}
+
+export interface TuyChonThieuLuot {
+  ngayPhaiQuet: NgayPhaiQuet[]
+  xuLy: (ngay: string) => XuLyThieuLuot | undefined
+  luat?: Partial<LuatXepCa>
+}
+
+const gioMayCua = (p: PhienLam) => p.vao != null && p.ra != null ? `vào ${gioVN(p.vao)}, ra ${gioVN(p.ra)}`
+  : p.vao != null ? `vào ${gioVN(p.vao)}, không có lượt ra`
+  : p.ra != null ? `ra ${gioVN(p.ra)}, không có lượt vào`
+  : p.phuongAn.length ? `kíp làm ${p.phuongAn.map(x => x.moTa).join(' + ')}` : 'không có lượt quẹt nào'
+
+/** Mã ca phiên đang nói tới: ca đã chốt, hoặc phương án đầu (một ca) khi đang chờ. */
+const caNoiToi = (p: PhienLam) => p.ca?.code ?? (p.phuongAn[0]?.ca.length === 1 ? p.phuongAn[0].ca[0].code : null)
+
+/**
+ * Luật 7 cho MỘT người: nhận các phiên đã áp lời xác nhận của Hành chính (cờ hcChot) + các ngày phải quẹt → phiên cuối
+ * cùng (phiên thiếu lượt chưa đủ bước → trạng thái 'thieu_luot', 0 công; ngày không quẹt ĐÃ đủ bước → thêm phiên không giờ)
+ * và danh sách các lần thiếu lượt. Ngày công trước luat.thieuLuotTuNgay không đụng. Hàm tất định.
+ */
+export function apLuatThieuLuot(phien: PhienLam[], caMau: CaMau[], tc: TuyChonThieuLuot): { phien: PhienLam[]; lan: LanThieuLuot[] } {
+  const L: LuatXepCa = { ...LUAT_XEP_CA, ...(tc.luat || {}) }
+  const coPhien = new Set(phien.map(p => p.ngay))
+  type SuViec = { i: number | null; p: PhienLam; loai: LoaiThieuLuot }
+  const su: SuViec[] = []
+  phien.forEach((p, i) => {
+    if (p.ngay < L.thieuLuotTuNgay) return
+    const loai = loaiThieuLuot(p)
+    if (loai) su.push({ i, p, loai })
+  })
+  const daXet = new Set<string>()
+  for (const d of [...tc.ngayPhaiQuet].sort((a, b) => a.ngay.localeCompare(b.ngay))) {
+    if (d.ngay < L.thieuLuotTuNgay || coPhien.has(d.ngay) || !d.ca.length || daXet.has(d.ngay)) continue
+    daXet.add(d.ngay)
+    su.push({
+      i: null, loai: 'khong_quet',
+      p: {
+        ngay: d.ngay, vao: null, ra: null, moc: mocVN(d.ngay, d.ca[0].batDau), luotQuet: [], quetThem: [],
+        trangThai: 'thieu_luot', ca: null, phuongAn: d.ca.map(c => ({ ca: [c], ngay: d.ngay, moTa: c.ten, lech: 0 })),
+        lyDo: '', canhBao: ['khong_quet'],
+        cong: 0, phutLam: 0, phutTre: 0, phutVeSom: 0, phutOLai: 0, trangThaiCong: 'present',
+      },
+    })
+  }
+  su.sort((a, b) => a.p.moc - b.p.moc || a.p.ngay.localeCompare(b.p.ngay))
+
+  const kq: (PhienLam | null)[] = [...phien]
+  const them: PhienLam[] = []
+  const lan: LanThieuLuot[] = []
+  const dem = new Map<string, number>()
+  for (const s of su) {
+    const p = s.p
+    const xl = tc.xuLy(p.ngay) ?? {}
+    const thang = `${p.ngay.slice(5, 7)}/${p.ngay.slice(0, 4)}`
+    const nhan = LOAI_THIEU_LUOT_LABEL[s.loai]
+    const gioMay = gioMayCua(p)
+    const nghi = s.loai === 'khong_quet' && xl.nghi ? xl.nghi : null
+    let n: number | null = null
+    if (!nghi) {
+      n = (dem.get(p.ngay.slice(0, 7)) ?? 0) + 1
+      dem.set(p.ngay.slice(0, 7), n)
+    }
+    const canGiamDoc = n != null && n > L.thieuLuotToiDaThang
+    const caGoiY = caNoiToi(p)
+
+    // Lời chốt ca áp được: phiên có máy → bộ nạp đã áp (cờ hcChot); ngày không quẹt → chỉ "Hoàn thành ca" (không có giờ máy)
+    let ghiChot = ''
+    let phienChot: PhienLam | null = null
+    if (s.loai !== 'khong_quet') {
+      if (p.hcChot && p.ca) phienChot = p
+    } else if (xl.chotCa) {
+      const ca = caMau.find(c => c.code === xl.chotCa!.ca)
+      if (!ca) ghiChot = ` Ca xác nhận ${xl.chotCa.ca} không thuộc ca của bộ phận.`
+      else if (xl.chotCa.kieu !== 'du_ca') ghiChot = ' Lời "Về sớm thật" không áp được cho ngày không quẹt (không có giờ máy) — dùng "Hoàn thành ca".'
+      else phienChot = hoanThanhCa(p, ca, xl.chotCa.loi)
+    }
+    const gd = xl.giamDoc ?? null
+    const caGd = gd?.ketQua === 'duyet' ? caMau.find(c => c.code === (gd.ca ?? phienChot?.ca?.code ?? caGoiY)) ?? null : null
+    const vuong = buocThieuLuot({ lan: n, daNhac: !!xl.daNhac, chotCa: !!phienChot, giamDoc: gd?.ketQua ?? null, coCa: !!caGd }, L)
+
+    const cb: CanhBao[] = [...new Set<CanhBao>([...p.canhBao, ...(s.loai === 'khong_quet' ? ['khong_quet' as const] : []),
+      'thieu_luot', ...(canGiamDoc ? ['can_giam_doc' as const] : [])])]
+    const ghiLan = n == null ? '' : ` Lần ${n} trong tháng ${thang}${canGiamDoc ? ` (quá ${L.thieuLuotToiDaThang} lần — cần ảnh phiếu Giám đốc ký)` : ''}.`
+    let cuoi: PhienLam | null
+    if (n == null) {
+      cuoi = null // ngày không đi làm: không có phiên, không có dòng công
+    } else if (!vuong.length) {
+      // Đủ bước → tính công. Giám đốc duyệt mà ghi ca khác lời chốt của Hành chính → theo ca của Giám đốc
+      const theoGd = gd?.ketQua === 'duyet' && caGd && (!phienChot || phienChot.ca?.code !== caGd.code)
+      const goc = theoGd ? hoanThanhCa(p, caGd!, `Giám đốc duyệt — ${gd!.loi}`) : phienChot!
+      cuoi = {
+        ...goc, canhBao: [...new Set([...goc.canhBao, ...cb])],
+        lyDo: `${goc.lyDo} Thiếu lượt quẹt (${nhan}).${ghiLan} Đã nhắc nhở: ${xl.daNhac}.`
+          + `${gd?.ketQua === 'duyet' && !theoGd ? ` Giám đốc duyệt — ${gd.loi}.` : ''}`,
+      }
+    } else {
+      const phuongAn = p.phuongAn.length ? p.phuongAn
+        : p.ca ? [{ ca: [p.ca], ngay: p.ngay, moTa: p.ca.ten, lech: 0 }] : []
+      const quetThem = s.loai === 'quen_ra' && p.quetThem.length
+        ? ` Có quẹt thêm lúc ${p.quetThem.map(gioVN).join(', ')} — nếu đó là giờ về thật thì chọn "Về sớm thật".` : ''
+      const daCo = [xl.daNhac ? `đã nhắc (${xl.daNhac})` : '', phienChot ? `đã xác nhận ${phienChot.ca!.ten}` : '',
+        gd?.ketQua === 'duyet' ? 'Giám đốc đã duyệt' : ''].filter(Boolean).join(', ')
+      cuoi = {
+        ...p, trangThai: 'thieu_luot', ca: null, phuongAn,
+        cong: 0, phutLam: 0, phutTre: 0, phutVeSom: 0, phutOLai: 0, trangThaiCong: 'present', canhBao: cb,
+        lyDo: `${nhan} (${gioMay}) — chưa tính công.${ghiLan} Còn thiếu: ${vuong.map(v => VUONG_THIEU_LUOT_LABEL[v].toLowerCase()).join(', ')}.`
+          + `${daCo ? ` Đã có: ${daCo}.` : ''}${ghiChot}${quetThem}`,
+      }
+    }
+    // Ngày không quẹt: chỉ ra phiên (→ dòng công không giờ) khi đã tính công; chưa đủ bước thì không có dòng (0 công)
+    const giu = s.loai === 'khong_quet' ? (cuoi?.trangThai === 'da_chot' ? cuoi : null) : cuoi ?? p
+    if (s.i != null) kq[s.i] = giu
+    else if (giu) them.push(giu)
+    lan.push({
+      ngay: p.ngay, moc: p.moc, loai: s.loai, lan: n, canGiamDoc, caGoiY, gioMay,
+      daTinhCong: !!cuoi && cuoi.trangThai === 'da_chot', caTinh: cuoi?.trangThai === 'da_chot' ? cuoi.ca?.code ?? null : null,
+      cong: cuoi?.trangThai === 'da_chot' ? cuoi.cong : 0, vuong,
+      lyDo: n == null ? `${nhan} — không đi làm: ${nghi}` : cuoi?.lyDo ?? '',
+    })
+  }
+  return { phien: [...kq.filter((p): p is PhienLam => p != null), ...them].sort((a, b) => a.moc - b.moc), lan }
+}
+
 /** Nhãn trạng thái phiên (một chỗ, mọi màn đọc từ đây). */
 export const TRANG_THAI_PHIEN_LABEL: Record<TrangThaiPhien, string> = {
   dang_lam: 'Đang làm (chưa chốt ca)',
   da_chot: 'Đã chốt ca',
   cho_xac_nhan: 'Chờ ca trưởng xác nhận',
+  thieu_luot: 'Thiếu lượt quẹt — chưa tính công',
 }

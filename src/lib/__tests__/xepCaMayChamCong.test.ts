@@ -8,8 +8,10 @@
  * (nghỉ 60', trễ cho phép 15', giờ chuẩn 7h ca ngắn / 11h ca dài).
  */
 
-import { chotTheoGioMay, gioVN, ngayVN, thoiLuong, tuGioMay, xepCaMotNguoi } from '../xepCaMayChamCong.ts';
-import type { CaMau, PhienLam, TuyChonXepCa } from '../xepCaMayChamCong.ts';
+import {
+  apLuatThieuLuot, buocThieuLuot, chotTheoGioMay, gioVN, hoanThanhCa, loaiThieuLuot, ngayVN, thoiLuong, tuGioMay, xepCaMotNguoi,
+} from '../xepCaMayChamCong.ts';
+import type { CaMau, PhienLam, TuyChonXepCa, XuLyThieuLuot } from '../xepCaMayChamCong.ts';
 
 type Case = { name: string; fn: () => void };
 const cases: Case[] = [];
@@ -535,6 +537,163 @@ test('Quên ra: phiên có lượt ra không bị đếm; phiên quên ra không
 test('Quên ra: phiên đang làm (chưa quá giờ hết ca + 90\') không bị đếm', () => {
   const ps = xep(['25 05:50', '26 05:50', '27 05:50'], '27 10:00', { caDuKien: () => 'SHORT_1' });
   assertEqual(ps.map(p => p.trangThai).join(','), 'da_chot,da_chot,dang_lam');
+});
+
+// ─── Luật 7: thiếu lượt quẹt (owner chốt 27/12/2026, áp từ ngày công 01/01/2027) ──
+const caMa = (code: string) => CA_SX.find(c => c.code === code)!;
+/** Bộ nạp áp lời "Hoàn thành ca" của Hành chính → phiên mang cờ hcChot (luật 7 phân biệt với máy tự chốt). */
+const hcHoanThanh = (p: PhienLam, code: string): PhienLam => ({ ...hoanThanhCa(p, caMa(code), 'Lý xác nhận hoàn thành ca'), hcChot: 'hoan_thanh_ca' });
+function luat7(ps: PhienLam[], phaiQuet: { ngay: string; ca: string[] }[] = [], xuLy: Record<string, XuLyThieuLuot> = {}) {
+  return apLuatThieuLuot(ps, CA_SX, {
+    ngayPhaiQuet: phaiQuet.map(d => ({ ngay: d.ngay, ca: d.ca.map(caMa) })),
+    xuLy: d => xuLy[d],
+  });
+}
+const NHAC = 'HC 06/01 08:00';
+const LICH_CA1 = { caDuKien: () => 'SHORT_1' };
+
+test('Luật 7: quên ra lần 1 (01/2027) KHÔNG tự chốt theo lịch kíp — 0 công, chờ nhắc + xác nhận', () => {
+  const ps = xep(['2027-01-05 05:50'], '2027-01-06 12:00', LICH_CA1);
+  assertEqual(mot(ps).trangThai, 'da_chot', 'xepCaMotNguoi vẫn chốt theo lịch (luật 7 áp ở bước sau)');
+  const { phien, lan } = luat7(ps);
+  const p = mot(phien);
+  assertEqual(p.trangThai, 'thieu_luot');
+  assertEqual(p.cong, 0);
+  assertEqual(p.ca, null);
+  assertEqual(p.phuongAn[0].ca[0].code, 'SHORT_1', 'phương án = ca theo lịch');
+  assertEqual(lan.length, 1);
+  assertEqual(lan[0].loai, 'quen_ra');
+  assertEqual(lan[0].lan, 1);
+  assertEqual(lan[0].caGoiY, 'SHORT_1');
+  assertEqual(lan[0].vuong.join(','), 'chua_nhac,chua_xac_nhan');
+  assert(p.lyDo.includes('Lần 1 trong tháng 01/2027'), p.lyDo);
+});
+
+test('Luật 7: lần 1–2 cần CẢ "đã nhắc" lẫn xác nhận ca — đủ hai thì tính đủ công', () => {
+  const ps = xep(['2027-01-05 05:50'], '2027-01-06 12:00', LICH_CA1);
+  const chiNhac = luat7(ps, [], { '2027-01-05': { daNhac: NHAC } });
+  assertEqual(chiNhac.lan[0].vuong.join(','), 'chua_xac_nhan');
+  assertEqual(mot(chiNhac.phien).cong, 0);
+  const chiChot = luat7([hcHoanThanh(ps[0], 'SHORT_1')]);
+  assertEqual(chiChot.lan[0].vuong.join(','), 'chua_nhac');
+  assertEqual(mot(chiChot.phien).trangThai, 'thieu_luot');
+  assertEqual(mot(chiChot.phien).phuongAn[0].ca[0].code, 'SHORT_1', 'giữ ca Hành chính đã chọn làm phương án');
+  const du = luat7([hcHoanThanh(ps[0], 'SHORT_1')], [], { '2027-01-05': { daNhac: NHAC } });
+  const p = mot(du.phien);
+  assertEqual(p.trangThai, 'da_chot');
+  assertEqual(p.ca?.code, 'SHORT_1');
+  assertEqual(p.cong, 1);
+  assert(du.lan[0].daTinhCong && !du.lan[0].vuong.length);
+  assertEqual(du.lan[0].caTinh, 'SHORT_1');
+  assert(p.canhBao.includes('thieu_luot') && !p.canhBao.includes('can_giam_doc'));
+  assert(p.lyDo.includes('Đã nhắc nhở: HC 06/01 08:00'), p.lyDo);
+});
+
+test('Luật 7: ba kiểu đếm CHUNG một bộ đếm — quên vào, không quẹt, quên ra → lần 3 cần ảnh phiếu Giám đốc', () => {
+  // 05/01 quên vào (chỉ có lượt ra 14:05 ca 1) · 06/01 không quẹt lượt nào · 07/01 quên ra
+  const ps = xep(['2027-01-05 14:05', '2027-01-07 05:50'], '2027-01-08 12:00', LICH_CA1);
+  assertEqual(ps.length, 2, 'số phiên');
+  assertEqual(loaiThieuLuot(ps[0]), 'quen_vao');
+  assertEqual(loaiThieuLuot(ps[1]), 'quen_ra');
+  const phai = ['2027-01-05', '2027-01-06', '2027-01-07'].map(ngay => ({ ngay, ca: ['SHORT_1'] }));
+  const { lan } = luat7(ps, phai);
+  assertEqual(lan.map(x => `${x.ngay.slice(8)}|${x.loai}|${x.lan}|${x.canGiamDoc}`).join(','),
+    '05|quen_vao|1|false,06|khong_quet|2|false,07|quen_ra|3|true');
+  // Lần 3: đã nhắc + Hành chính xác nhận ca vẫn CHƯA đủ — chờ ảnh phiếu Giám đốc
+  const chot = [ps[0], hcHoanThanh(ps[1], 'SHORT_1')];
+  const nhac = Object.fromEntries(phai.map(d => [d.ngay, { daNhac: NHAC }]));
+  const r = luat7(chot, phai, nhac);
+  assertEqual(r.lan[2].vuong.join(','), 'cho_giam_doc');
+  assertEqual(r.phien.find(p => p.ngay === '2027-01-07')!.trangThai, 'thieu_luot');
+  // Giám đốc duyệt (ảnh phiếu) → tính công
+  const gd = luat7(chot, phai, { ...nhac, '2027-01-07': { daNhac: NHAC, giamDoc: { ketQua: 'duyet', ca: null, loi: 'phiếu tháng 01/2027' } } });
+  const p7 = gd.phien.find(p => p.ngay === '2027-01-07')!;
+  assertEqual(p7.trangThai, 'da_chot');
+  assertEqual(p7.cong, 1);
+  assert(p7.canhBao.includes('can_giam_doc'));
+  assert(gd.lan[2].daTinhCong);
+});
+
+test('Luật 7: lần ≥ 3 Giám đốc duyệt mà chưa ai chốt ca → tính theo ca ghi trên quyết định / ca gợi ý', () => {
+  const ps = xep(['2027-01-05 05:50', '2027-01-06 05:50', '2027-01-07 05:50'], '2027-01-08 12:00', LICH_CA1);
+  const r = luat7(ps, [], {
+    '2027-01-07': { daNhac: NHAC, giamDoc: { ketQua: 'duyet', ca: 'LONG_DAY', loi: 'phiếu tháng 01/2027' } },
+  });
+  const p = r.phien[2];
+  assertEqual(p.ca?.code, 'LONG_DAY', 'theo ca Giám đốc ghi');
+  assertEqual(p.cong, 1.5);
+  const r2 = luat7(ps, [], { '2027-01-07': { daNhac: NHAC, giamDoc: { ketQua: 'duyet', ca: null, loi: 'phiếu' } } });
+  assertEqual(r2.phien[2].ca?.code, 'SHORT_1', 'không ghi ca → ca gợi ý theo lịch');
+});
+
+test('Luật 7: Giám đốc KHÔNG duyệt → 0 công dù đã nhắc + đã xác nhận', () => {
+  const ps = xep(['2027-01-05 05:50', '2027-01-06 05:50', '2027-01-07 05:50'], '2027-01-08 12:00', LICH_CA1);
+  const r = luat7([ps[0], ps[1], hcHoanThanh(ps[2], 'SHORT_1')], [], {
+    '2027-01-07': { daNhac: NHAC, giamDoc: { ketQua: 'khong_duyet', ca: null, loi: 'phiếu' } },
+  });
+  assertEqual(r.lan[2].vuong.join(','), 'giam_doc_khong_duyet');
+  assertEqual(r.phien[2].trangThai, 'thieu_luot');
+  assertEqual(r.phien[2].cong, 0);
+});
+
+test('Luật 7: ngày không quẹt — chưa xử lý thì KHÔNG có phiên (0 công); "Hoàn thành ca" + đã nhắc → phiên không giờ đủ công', () => {
+  const phai = [{ ngay: '2027-01-06', ca: ['LONG_NIGHT'] }];
+  const chua = luat7([], phai);
+  assertEqual(chua.phien.length, 0);
+  assertEqual(chua.lan[0].loai, 'khong_quet');
+  assertEqual(chua.lan[0].caGoiY, 'LONG_NIGHT');
+  const du = luat7([], phai, { '2027-01-06': { daNhac: NHAC, chotCa: { kieu: 'du_ca', ca: 'LONG_NIGHT', loi: 'Lý xác nhận hoàn thành ca' } } });
+  const p = mot(du.phien);
+  assertEqual(p.vao, null);
+  assertEqual(p.ra, null);
+  assertEqual(p.trangThai, 'da_chot');
+  assertEqual(p.cong, 1.5);
+  assert(p.lyDo.includes('không có lượt quẹt nào'), p.lyDo);
+  // "Về sớm thật" cần giờ máy → không áp được cho ngày không quẹt
+  const vs = luat7([], phai, { '2027-01-06': { daNhac: NHAC, chotCa: { kieu: 've_som', ca: 'LONG_NIGHT', loi: 'x' } } });
+  assertEqual(vs.phien.length, 0);
+  assertEqual(vs.lan[0].vuong.join(','), 'chua_xac_nhan');
+});
+
+test('Luật 7: ngày không quẹt mà Hành chính ghi "không đi làm" → không tính lần, lần sau đánh số lại', () => {
+  const ps = xep(['2027-01-07 05:50'], '2027-01-08 12:00', LICH_CA1);
+  const phai = [{ ngay: '2027-01-06', ca: ['SHORT_1'] }, { ngay: '2027-01-07', ca: ['SHORT_1'] }];
+  const r = luat7(ps, phai, { '2027-01-06': { nghi: 'nghỉ ốm (báo ca trưởng)' } });
+  assertEqual(r.lan.map(x => `${x.ngay.slice(8)}|${x.lan}`).join(','), '06|null,07|1');
+  assertEqual(r.lan[0].vuong.length, 0);
+  assertEqual(r.phien.length, 1, 'ngày nghỉ không sinh phiên');
+});
+
+test('Luật 7: tháng 12/2026 không đụng (luật 6 cũ), đếm lại từ đầu mỗi tháng', () => {
+  const ps = xep(['25 05:50', '26 05:52', '27 05:48'], '28 12:00', LICH_CA1);
+  const r = luat7(ps, [{ ngay: '2026-12-28', ca: ['SHORT_1'] }]);
+  assertEqual(r.lan.length, 0);
+  assertEqual(JSON.stringify(r.phien), JSON.stringify(ps));
+  const qua = xep(['2027-01-30 05:50', '2027-01-31 05:50', '2027-02-01 05:50'], '2027-02-02 12:00', LICH_CA1);
+  assertEqual(luat7(qua).lan.map(x => x.lan).join(','), '1,2,1');
+});
+
+test('Luật 7: "Về sớm thật" lấy lần quẹt thêm làm giờ ra → không còn là thiếu lượt', () => {
+  const ps = xep(['2027-01-05 05:50', '2027-01-05 07:10'], '2027-01-06 12:00', LICH_CA1);
+  assertEqual(loaiThieuLuot(mot(ps)), 'quen_ra');
+  const vs = chotTheoGioMay(mot(ps), caMa('SHORT_1'), 'Lý xác nhận về sớm thật');
+  assert(typeof vs !== 'string');
+  const r = luat7([{ ...(vs as PhienLam), hcChot: 've_som_that' }]);
+  assertEqual(r.lan.length, 0);
+  assertEqual(mot(r.phien).trangThai, 'da_chot');
+});
+
+test('Luật 7: buocThieuLuot — một luật cho bộ nạp và màn Hành chính', () => {
+  const b = (lan: number | null, daNhac: boolean, chotCa: boolean, giamDoc: 'duyet' | 'khong_duyet' | null, coCa = true) =>
+    buocThieuLuot({ lan, daNhac, chotCa, giamDoc, coCa }).join(',');
+  assertEqual(b(null, false, false, null), '', 'ngày nghỉ');
+  assertEqual(b(1, false, false, null), 'chua_nhac,chua_xac_nhan');
+  assertEqual(b(2, true, true, null), '');
+  assertEqual(b(2, true, false, 'duyet'), '', 'Giám đốc duyệt thay được xác nhận ca');
+  assertEqual(b(3, true, true, null), 'cho_giam_doc');
+  assertEqual(b(3, false, false, 'duyet'), 'chua_nhac');
+  assertEqual(b(3, true, false, 'duyet', false), 'chua_xac_nhan', 'Giám đốc duyệt nhưng không biết ca');
+  assertEqual(b(1, true, true, 'khong_duyet'), 'giam_doc_khong_duyet');
 });
 
 // ─── Phiên ca trưởng đã xác nhận ─────────────────────────────────────────────

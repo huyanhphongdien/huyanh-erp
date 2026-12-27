@@ -439,6 +439,18 @@ không bắt buộc CCCD, in phiếu nhiệt 80mm. Xem [docs/CAN_MU_LE_KE_HOACH.
   ⑤ Sổ ghép mã máy + xác nhận từng người nằm trên ERP (`mcc_people`, `mcc_xac_nhan`), không còn file trên máy tính trạm.
   Khung luật cho Hành chính ở đầu màn Xác nhận ca kíp (`LuatChamCongMay.tsx`: số đọc từ `LUAT_XEP_CA`, cặp 2 ca từ `capHaiCa`, mức
   trễ/về sớm 15' gõ tay theo bảng `shifts`) — đổi luật thì soát chữ ở đó. Quy ước màn: IN ĐẬM = phải xác nhận.
+- **Luật 7 — THIẾU LƯỢT QUẸT (owner chốt 27/12/2026, ngày công từ `LUAT_XEP_CA.thieuLuotTuNgay` = 01/01/2027; trước đó vẫn luật ① cũ)**:
+  một "lần" = quên vào · quên ra · kíp đi làm mà người đó KHÔNG quẹt lượt nào; ĐẾM CHUNG cả ba kiểu, theo tháng của ngày công. Lần thiếu
+  lượt KHÔNG tự tính công theo ca kíp (trạng thái `thieu_luot`, 0 công; luật ① tự chốt quên ra tối đa 2 lần chỉ còn cho ngày trước mốc):
+  lần 1–2 (`thieuLuotToiDaThang`) = HC đánh dấu "đã nhắc" + chốt ca (du_ca/ve_som) · từ lần 3 = "đã nhắc" + quyết định Giám đốc DUYỆT có
+  ẢNH phiếu ký tay (ERP KHÔNG có bước Giám đốc bấm duyệt — cuối tháng in "Phiếu trình Giám đốc", HC tải ảnh) · Giám đốc không duyệt = 0 công.
+  "Ghi không đi làm" (kèm lý do) cho ngày không quẹt → không tính lần (30/34 CN không có tài khoản ERP nên gần như không có đơn nghỉ); đơn nghỉ /
+  công tác đã duyệt tự loại; dưới nửa kíp quẹt = kíp nghỉ, không xét. Ngày không quẹt đã đủ bước → dòng attendance KHÔNG giờ (có shift_id) —
+  bảng công tháng nhận dòng máy có ca mà không giờ. "Về sớm thật" lấy lần quẹt thêm làm giờ ra → không còn là thiếu lượt. MỘT luật
+  `buocThieuLuot` (lib) cho bộ nạp và màn. DB `hr_mcc_p3_thieu_luot.sql`: `mcc_thieu_luot` (bộ nạp ghi) · `mcc_nhac_nho` (da_nhac | nghi) ·
+  `mcc_giam_doc` (lô ảnh, duyet | khong_duyet + ca) · kho ảnh riêng `mcc-giay-to` KHÔNG policy — tải/xem chỉ qua mcc-nap `body.anh`
+  (`tai_len` → đường dẫn ký sẵn, `xem` → link 1 giờ). Bộ nạp tự lùi về luật cũ khi chưa có 3 bảng. Màn: tab "Thiếu lượt quẹt" ở `/attendance/mcc`
+  + khối vàng trong ô kíp của Xác nhận ca kíp (`ThieuLuotQuet.tsx`, chừa người thiếu lượt ra khỏi ca kíp).
 
 ## Git
 - Single branch: `main`

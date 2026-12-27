@@ -10,6 +10,8 @@
 // ============================================================================
 
 import { supabase } from '../lib/supabase'
+import { compressImage } from '../lib/imageCompress'
+import type { LoaiThieuLuot, VuongThieuLuot } from '../lib/xepCaMayChamCong'
 import { dichLoiHeThong } from '../utils/dichLoiHeThong'
 import { vnDayEndTs, vnDayStartTs } from '../utils/dateVN'
 
@@ -124,6 +126,64 @@ export interface MccNhanVienChon {
 
 export interface MccCa { id: string; code: string; name: string; start_time: string; end_time: string }
 
+// ── Luật 7: thiếu lượt quẹt (hr_mcc_p3_thieu_luot.sql — owner chốt 27/12/2026, áp ngày công từ 01/01/2027) ─────────────
+/** Một lần thiếu lượt — BỘ NẠP ghi (mcc_thieu_luot), trang chỉ đọc. Luật đếm lần / còn thiếu bước nào ở xepCaMayChamCong. */
+export interface MccThieuLuot {
+  device_code: string
+  employee_id: string
+  moc: string
+  ngay: string
+  loai: LoaiThieuLuot
+  lan: number | null
+  can_giam_doc: boolean
+  ca_goi_y: string | null
+  gio_may: string
+  da_tinh_cong: boolean
+  ca_tinh: string | null
+  cong: number
+  vuong: VuongThieuLuot[]
+  ly_do: string
+  cap_nhat: string
+  nhan_vien: { full_name: string; code: string } | null
+}
+/** da_nhac = Hành chính đã nhắc người lao động · nghi = ngày không quẹt đó người này KHÔNG đi làm (không tính lần) */
+export type MccKieuNhacNho = 'da_nhac' | 'nghi'
+export interface MccNhacNho {
+  id: number
+  device_code: string
+  employee_id: string
+  ngay: string
+  kieu: MccKieuNhacNho
+  ghi_chu: string | null
+  loi: string
+  tao_boi_ten: string | null
+  tao_luc: string
+  huy_luc: string | null
+  huy_boi_ten: string | null
+}
+export type MccKetQuaGiamDoc = 'duyet' | 'khong_duyet'
+/** Quyết định Giám đốc trên phiếu in cuối tháng — Hành chính tải ảnh phiếu đã ký lên (mỗi lô ảnh dùng chung nhiều dòng) */
+export interface MccGiamDoc {
+  id: number
+  device_code: string
+  lo: string
+  employee_id: string
+  ngay: string
+  ket_qua: MccKetQuaGiamDoc
+  ca_code: string | null
+  anh: string[]
+  ghi_chu: string | null
+  loi: string
+  tao_boi_ten: string | null
+  tao_luc: string
+  huy_luc: string | null
+  huy_boi_ten: string | null
+}
+export const MCC_NHAC_NHO_LABELS: Record<MccKieuNhacNho, string> = { da_nhac: 'Đã nhắc nhở', nghi: 'Không đi làm' }
+export const MCC_NHAC_NHO_COLORS: Record<MccKieuNhacNho, string> = { da_nhac: 'blue', nghi: 'default' }
+export const MCC_GIAM_DOC_LABELS: Record<MccKetQuaGiamDoc, string> = { duyet: 'Giám đốc duyệt', khong_duyet: 'Giám đốc không duyệt' }
+export const MCC_GIAM_DOC_COLORS: Record<MccKetQuaGiamDoc, string> = { duyet: 'green', khong_duyet: 'red' }
+
 export type MccKetQuaNap = 'da_ghi' | 'khong_doi' | 'dung' | 'bo_luot' | 'loi'
 export interface MccKetQuaTinh {
   ket_qua: MccKetQuaNap
@@ -158,6 +218,12 @@ export const MCC_NHAT_KY_LOAI_LABELS: Record<MccNhatKy['loai'], string> = { doc:
 export const MCC_NHAT_KY_LOAI_COLORS: Record<MccNhatKy['loai'], string> = { doc: 'blue', nap: 'green', sua: 'gold' }
 export const MCC_XAC_NHAN_LABELS: Record<MccKieuXacNhan, string> = { du_ca: 'Hoàn thành ca', ve_som: 'Về sớm thật', gio_vao: 'Giờ vào thật' }
 export const MCC_XAC_NHAN_COLORS: Record<MccKieuXacNhan, string> = { du_ca: 'green', ve_som: 'orange', gio_vao: 'blue' }
+/** Nhãn cột "Kết quả" của nhật ký cho các việc Hành chính sửa (loai 'sua') — trigger DB ghi các mã này */
+export const MCC_NHAT_KY_SUA_LABELS: Record<string, string> = {
+  ghep_ma: 'Ghép mã', bo_luot: 'Bỏ lượt', tinh_lai_luot: 'Tính lại lượt', xac_nhan: 'Xác nhận', huy_xac_nhan: 'Huỷ xác nhận',
+  nhac_nho: 'Đã nhắc nhở', ghi_nghi: 'Ghi không đi làm', huy_nhac_nho: 'Huỷ nhắc / không đi làm',
+  giam_doc: 'Ảnh phiếu Giám đốc', huy_giam_doc: 'Huỷ quyết định Giám đốc',
+}
 
 /** Trạng thái đọc máy: lần đọc thành công gần nhất cách bao lâu (trạm chạy 5 phút/lần) */
 export function trangThaiDocMay(d: Pick<MccThietBi, 'doc_luc'> | null | undefined, bayGio = Date.now()): MccTrangThaiDoc {
@@ -188,6 +254,13 @@ const LOI_MCC: Record<string, string> = {
   MCC_KHONG_CO_QUYEN: 'Bạn chưa được cấp quyền thao tác máy chấm công.',
   MCC_TOKEN_SAI: 'Trạm gửi sai mã khoá.',
   MCC_CHUA_CHINH_THUC: 'Máy đang chạy thử song song với bộ nạp cũ — chưa tính công từ ERP được, chỉ xem trước.',
+  MCC_NGHI_THIEU_LY_DO: 'Ghi "không đi làm" phải kèm lý do (nghỉ phép, ốm, việc riêng…).',
+  MCC_NGHI_DA_NHAC: 'Ngày này đã đánh dấu "đã nhắc" — huỷ nhắc nhở trước khi ghi không đi làm.',
+  MCC_NHAC_DA_GHI_NGHI: 'Ngày này đã ghi "không đi làm" — huỷ dòng đó trước khi đánh dấu đã nhắc.',
+  MCC_ANH_SAI_CHO: 'Ảnh không nằm đúng thư mục của máy chấm công — tải lại ảnh.',
+  MCC_ANH_SAI_KIEU: 'Chỉ nhận ảnh JPG, PNG hoặc WEBP.',
+  MCC_ANH_CHI_NGUOI: 'Trạm không được tải ảnh.',
+  MCC_MAY_KHONG_CO: 'Không có máy chấm công này.',
 }
 export function dichLoiMcc(e: unknown, fallback = 'Thao tác thất bại'): string {
   const s = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as { message: unknown }).message) : String(e ?? '')
@@ -195,8 +268,26 @@ export function dichLoiMcc(e: unknown, fallback = 'Thao tác thất bại'): str
   if (ma) return LOI_MCC[ma]
   if (s.includes('ux_mcc_xac_nhan_dang_dung')) return 'Người này ngày đó đã có xác nhận cùng loại — huỷ cái cũ trước khi thêm.'
   if (s.includes('ux_mcc_xac_nhan_chot_ca')) return 'Người này ngày đó đã có lời chốt ca (Hoàn thành ca hoặc Về sớm thật) — huỷ lời cũ trước khi thêm.'
+  if (s.includes('ux_mcc_nhac_nho_dang_dung')) return 'Người này ngày đó đã được đánh dấu rồi — tải lại trang để xem.'
+  if (s.includes('ux_mcc_giam_doc_dang_dung')) return 'Người này ngày đó đã có quyết định Giám đốc — huỷ quyết định cũ trước khi tải lại.'
   return dichLoiHeThong(e, fallback)
 }
+
+/** Gọi hàm máy chủ mcc-nap; lỗi 4xx/5xx → đọc thông điệp thật trong thân trả về */
+async function goiMccNap<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke('mcc-nap', { body })
+  if (error) {
+    const ctx = (error as { context?: Response }).context
+    if (ctx && typeof ctx.json === 'function') {
+      const j = await ctx.json().catch(() => null) as { loi?: string } | null
+      if (j?.loi) throw new Error(j.loi)
+    }
+    throw error
+  }
+  if ((data as { loi?: string })?.loi) throw new Error((data as { loi: string }).loi)
+  return data as T
+}
+const KHO_ANH_MCC = 'mcc-giay-to'
 
 export const mccService = {
   async thietBi(): Promise<MccThietBi[]> {
@@ -224,6 +315,15 @@ export const mccService = {
     const { data, error } = await supabase.from('mcc_xac_nhan')
       .select('*, nhan_vien:employees!mcc_xac_nhan_employee_id_fkey(full_name, code)')
       .eq('device_code', may).order('ngay', { ascending: false }).order('tao_luc', { ascending: false }).limit(gioiHan)
+    if (error) throw error
+    return (data ?? []) as unknown as MccXacNhan[]
+  },
+
+  /** Xác nhận từng người theo khoảng ngày công (gồm cả lời đã huỷ) — màn Thiếu lượt quẹt đọc lời chốt ca của từng lần */
+  async xacNhanKhoang(may: string, tu: string, den: string): Promise<MccXacNhan[]> {
+    const { data, error } = await supabase.from('mcc_xac_nhan')
+      .select('*, nhan_vien:employees!mcc_xac_nhan_employee_id_fkey(full_name, code)')
+      .eq('device_code', may).gte('ngay', tu).lte('ngay', den).order('tao_luc', { ascending: false }).limit(3000)
     if (error) throw error
     return (data ?? []) as unknown as MccXacNhan[]
   },
@@ -291,17 +391,87 @@ export const mccService = {
 
   /** Gọi hàm máy chủ tính công ngay (không đọc máy — dùng lượt đã về ERP). chayKho = chỉ xem kế hoạch, không ghi. */
   async tinhCong(may: string, opt: { chayKho: boolean; choXoa?: boolean }): Promise<MccKetQuaTinh> {
-    const { data, error } = await supabase.functions.invoke('mcc-nap', { body: { may, chay_kho: opt.chayKho, cho_xoa: !!opt.choXoa } })
-    if (error) {
-      // lỗi từ hàm (403/500) — đọc thông điệp thật trong thân trả về
-      const ctx = (error as { context?: Response }).context
-      if (ctx && typeof ctx.json === 'function') {
-        const j = await ctx.json().catch(() => null) as { loi?: string } | null
-        if (j?.loi) throw new Error(j.loi)
-      }
-      throw error
-    }
-    if ((data as { loi?: string })?.loi) throw new Error((data as { loi: string }).loi)
-    return data as MccKetQuaTinh
+    return goiMccNap<MccKetQuaTinh>({ may, chay_kho: opt.chayKho, cho_xoa: !!opt.choXoa })
+  },
+
+  // ── Luật 7: thiếu lượt quẹt ────────────────────────────────────────────────
+  /** Đã có bảng luật 7 chưa (migration hr_mcc_p3_thieu_luot.sql) — chưa có thì trang báo, không hiện lỗi đỏ. */
+  async coLuat7(): Promise<boolean> {
+    const { error } = await supabase.from('mcc_thieu_luot').select('ngay').limit(1)
+    if (!error) return true
+    if (/mcc_thieu_luot|PGRST205|42P01/.test(`${error.code ?? ''} ${error.message ?? ''}`)) return false
+    throw error
+  },
+
+  /** Các lần thiếu lượt trong khoảng ngày công (bộ nạp ghi, cập nhật mỗi lần tính công) */
+  async thieuLuot(may: string, tu: string, den: string): Promise<MccThieuLuot[]> {
+    const { data, error } = await supabase.from('mcc_thieu_luot')
+      .select('*, nhan_vien:employees!mcc_thieu_luot_employee_id_fkey(full_name, code)')
+      .eq('device_code', may).gte('ngay', tu).lte('ngay', den)
+      .order('ngay').order('moc').limit(3000)
+    if (error) throw error
+    return (data ?? []) as unknown as MccThieuLuot[]
+  },
+
+  /** Đánh dấu đã nhắc / không đi làm trong khoảng ngày (gồm cả dòng đã huỷ — để xem lịch sử) */
+  async nhacNho(may: string, tu: string, den: string): Promise<MccNhacNho[]> {
+    const { data, error } = await supabase.from('mcc_nhac_nho').select('*')
+      .eq('device_code', may).gte('ngay', tu).lte('ngay', den).order('tao_luc', { ascending: false }).limit(3000)
+    if (error) throw error
+    return (data ?? []) as MccNhacNho[]
+  },
+
+  /** Thêm một hoặc nhiều dòng (một câu lệnh — lỗi một dòng thì không dòng nào vào). kieu 'nghi' bắt buộc ghi_chu (lý do). */
+  async themNhacNho(may: string, ds: { employee_id: string; ngay: string; kieu: MccKieuNhacNho; ghi_chu?: string | null }[]) {
+    if (!ds.length) return
+    const { error } = await supabase.from('mcc_nhac_nho').insert(ds.map(x => ({
+      device_code: may, employee_id: x.employee_id, ngay: x.ngay, kieu: x.kieu, ghi_chu: x.ghi_chu?.trim() || null,
+    })))
+    if (error) throw error
+  },
+
+  async huyNhacNho(id: number) {
+    const { error } = await supabase.from('mcc_nhac_nho').update({ huy_luc: new Date().toISOString() }).eq('id', id)
+    if (error) throw error
+  },
+
+  async giamDoc(may: string, tu: string, den: string): Promise<MccGiamDoc[]> {
+    const { data, error } = await supabase.from('mcc_giam_doc').select('*')
+      .eq('device_code', may).gte('ngay', tu).lte('ngay', den).order('tao_luc', { ascending: false }).limit(3000)
+    if (error) throw error
+    return (data ?? []) as MccGiamDoc[]
+  },
+
+  /** Tải MỘT ảnh phiếu đã ký vào kho riêng tư (qua đường dẫn ký sẵn của mcc-nap) → trả đường dẫn để ghi vào quyết định */
+  async taiAnhGiamDoc(may: string, file: File): Promise<string> {
+    const nen = await compressImage(file, { maxDim: 2200, quality: 0.82 })
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(nen.type)) throw new Error('MCC_ANH_SAI_KIEU')
+    const { duong_dan, token } = await goiMccNap<{ duong_dan: string; token: string }>({ may, anh: { viec: 'tai_len', kieu: nen.type } })
+    const { error } = await supabase.storage.from(KHO_ANH_MCC).uploadToSignedUrl(duong_dan, token, nen, { contentType: nen.type })
+    if (error) throw error
+    return duong_dan
+  },
+
+  /** Ghi quyết định Giám đốc cho nhiều lần thiếu lượt cùng MỘT lô ảnh. ca_code chỉ giữ khi duyệt (NULL = ca gợi ý). */
+  async themGiamDoc(may: string, anh: string[], ds: { employee_id: string; ngay: string; ket_qua: MccKetQuaGiamDoc; ca_code: string | null; ghi_chu?: string | null }[]) {
+    if (!ds.length) return
+    const lo = crypto.randomUUID()
+    const { error } = await supabase.from('mcc_giam_doc').insert(ds.map(x => ({
+      device_code: may, lo, employee_id: x.employee_id, ngay: x.ngay, ket_qua: x.ket_qua,
+      ca_code: x.ket_qua === 'duyet' ? x.ca_code : null, anh, ghi_chu: x.ghi_chu?.trim() || null,
+    })))
+    if (error) throw error
+  },
+
+  async huyGiamDoc(id: number) {
+    const { error } = await supabase.from('mcc_giam_doc').update({ huy_luc: new Date().toISOString() }).eq('id', id)
+    if (error) throw error
+  },
+
+  /** Link xem ảnh phiếu (hết hạn sau 1 giờ) */
+  async xemAnh(may: string, duongDan: string[]): Promise<{ duong_dan: string; url: string | null }[]> {
+    if (!duongDan.length) return []
+    const kq = await goiMccNap<{ anh: { duong_dan: string; url: string | null }[] }>({ may, anh: { viec: 'xem', duong_dan: duongDan } })
+    return kq.anh ?? []
   },
 }

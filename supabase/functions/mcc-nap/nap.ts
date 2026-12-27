@@ -7,6 +7,8 @@
 //   lượt quẹt   ← mcc_punches (trạm đẩy lên qua fn_mcc_push; bo_qua = quẹt thử)
 //   sổ ghép     ← mcc_people (mã ↔ nhân viên · bỏ qua · mã cũ của cùng người — Hành chính sửa ở trang Máy chấm công)
 //   xác nhận    ← mcc_xac_nhan (hoàn thành ca / giờ vào thật của TỪNG NGƯỜI)
+//   luật 7      ← mcc_nhac_nho (đã nhắc / không đi làm) + mcc_giam_doc (ảnh phiếu Giám đốc) + leave_requests đã duyệt
+//               → mcc_thieu_luot (các lần thiếu lượt quẹt — màn Hành chính đọc). Chưa có bảng (hr_mcc_p3) → giữ luật quên ra cũ
 //   sổ dòng máy ← mcc_so_dong + mcc_khoa_tay
 //   giờ tính    ← mcc_devices.doc_luc (giờ bắt đầu lần đọc máy thành công gần nhất)
 //   khoá chạy   ← fn_mcc_giu_khoa / fn_mcc_nha_khoa
@@ -25,8 +27,11 @@
 // Luật xếp ca từng người: src/lib/xepCaMayChamCong.ts · suy ca của kíp: src/lib/suyCaKip.ts (một nguồn luật).
 // ============================================================================
 
-import { NOI_CA, TRANG_THAI_PHIEN_LABEL, chotTheoGioMay, gioVN, mocVN, ngayVN, tachCaKip, thoiLuong, tuGioMay, xepCaMotNguoi } from '../../../src/lib/xepCaMayChamCong.ts'
-import type { CaMau, PhienLam } from '../../../src/lib/xepCaMayChamCong.ts'
+import {
+  LOAI_THIEU_LUOT_LABEL, LUAT_XEP_CA, NOI_CA, TRANG_THAI_PHIEN_LABEL, VUONG_THIEU_LUOT_LABEL, apLuatThieuLuot, chotTheoGioMay, gioVN,
+  hoanThanhCa, mocVN, ngayVN, tachCaKip, thoiLuong, tuGioMay, xepCaMotNguoi,
+} from '../../../src/lib/xepCaMayChamCong.ts'
+import type { CaMau, LanThieuLuot, LuatXepCa, NgayPhaiQuet, PhienLam, XuLyThieuLuot } from '../../../src/lib/xepCaMayChamCong.ts'
 import { KIP_NGHI, chuanHoaCaKip, suyCaKip, tenCaKip } from '../../../src/lib/suyCaKip.ts'
 import type { KetQuaSuyKip, ThanhVienKip } from '../../../src/lib/suyCaKip.ts'
 
@@ -57,6 +62,8 @@ export interface TuyChonNap {
   /** NGƯỜI có quyền đã xem và đồng ý: dòng máy phải xoá mà không có dòng thay (ghép lại mã, bỏ lượt quẹt thử, người
    *  nghỉ việc / chuyển bộ phận…) được xoá luôn thay vì dừng. Không bao giờ bỏ chốt "lượt quẹt ít đi". Trạm không gửi cờ này. */
   choXoa?: boolean
+  /** giả lập ngưỡng luật (vd thieuLuotTuNgay sớm hơn để xem trước luật 7 trên dữ liệu thật) — chỉ chạy khô */
+  luat?: Partial<LuatXepCa>
 }
 export interface BaoCaoNap {
   ketQua: KetQuaNap
@@ -145,8 +152,8 @@ function taoDb(kn: KetNoi) {
 }
 
 export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCaoNap> {
-  if ((tc.bayGio != null || (tc.luotGia && tc.luotGia.length)) && tc.thucHien) {
-    throw new Error('Giả lập (giờ tính / lượt quẹt giả) chỉ chạy khô, không ghi')
+  if ((tc.bayGio != null || (tc.luotGia && tc.luotGia.length) || (tc.luat && Object.keys(tc.luat).length)) && tc.thucHien) {
+    throw new Error('Giả lập (giờ tính / lượt quẹt giả / ngưỡng luật) chỉ chạy khô, không ghi')
   }
   const db = taoDb(kn)
   const dong: string[] = []
@@ -366,6 +373,14 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
     const coCa2 = (await db.sql<{ n: number }>(
       `select count(*)::int as n from information_schema.columns
        where table_schema = 'public' and table_name = 'shift_team_days' and column_name in ('suggested_shift2_id', 'confirmed_shift2_id')`))[0]?.n === 2
+    // Luật 7 (thiếu lượt quẹt, hr_mcc_p3): chưa có bảng thì GIỮ y luật quên ra cũ cho mọi ngày — không bao giờ áp nửa vời
+    // (áp luật 7 mà không có chỗ ghi "đã nhắc" thì không ai tính công được cho người thiếu lượt)
+    const coLuat7 = (await db.sql<{ n: number }>(
+      `select count(*)::int as n from information_schema.tables
+       where table_schema = 'public' and table_name in ('mcc_thieu_luot', 'mcc_nhac_nho', 'mcc_giam_doc')`))[0]?.n === 3
+    const LUAT_NAP: Partial<LuatXepCa> = { ...(tc.luat ?? {}), ...(coLuat7 ? {} : { thieuLuotTuNgay: '9999-12-31' }) }
+    const LUAT_DUNG: LuatXepCa = { ...LUAT_XEP_CA, ...LUAT_NAP }
+    const TU_LUAT = TU > LUAT_DUNG.thieuLuotTuNgay ? TU : LUAT_DUNG.thieuLuotTuNgay
     const xacNhanErp = await db.sql<{ code: string; ngay: string; ca: string | null; ca2: string | null; nghi: boolean; boi: string | null }>(
       `select t.code, d.work_date::text as ngay, s.code as ca, s2.code as ca2, d.confirmed_off as nghi, d.confirmed_by_name as boi
        from shift_team_days d
@@ -464,14 +479,49 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
     const GIO_VAO_XAC_NHAN = new Map(xnDb.filter(x => x.kieu === 'gio_vao' && x.gio).map(x => [`${x.employee_id}|${x.ngay}`, { gio: x.gio!, loi: x.loi }]))
     const tenXn = (k: string) => `${tenTheoId.get(k.split('|')[0]) ?? k.slice(0, 8)} ${k.split('|')[1]}`
 
+    // ── Luật 7: đã nhắc nhở / không đi làm / quyết định Giám đốc (ảnh phiếu) + đơn nghỉ đã duyệt + lượt quẹt đầu tiên của từng mã
+    const nhacDb = coLuat7 ? await db.sql<{ employee_id: string; ngay: string; kieu: string; loi: string }>(
+      `select employee_id, ngay::text as ngay, kieu, loi from mcc_nhac_nho
+       where device_code = ${q(tc.may)} and huy_luc is null and ngay >= ${q(TU_LUAT)}::date order by tao_luc, id`) : []
+    const gdDb = coLuat7 ? await db.sql<{ employee_id: string; ngay: string; ket_qua: string; ca_code: string | null; loi: string }>(
+      `select employee_id, ngay::text as ngay, ket_qua, ca_code, loi from mcc_giam_doc
+       where device_code = ${q(tc.may)} and huy_luc is null and ngay >= ${q(TU_LUAT)}::date order by tao_luc, id`) : []
+    const NHAC = new Map(nhacDb.filter(x => x.kieu === 'da_nhac').map(x => [`${x.employee_id}|${x.ngay}`, x.loi]))
+    const NGHI = new Map(nhacDb.filter(x => x.kieu === 'nghi').map(x => [`${x.employee_id}|${x.ngay}`, x.loi]))
+    const GIAM_DOC = new Map(gdDb.map(x => [`${x.employee_id}|${x.ngay}`,
+      { ketQua: x.ket_qua === 'duyet' ? 'duyet' as const : 'khong_duyet' as const, ca: x.ca_code, loi: x.loi }]))
+    const xuLyCua = (empId: string, ngay: string): XuLyThieuLuot => {
+      const k = `${empId}|${ngay}`
+      const xn = PHIEN_XAC_NHAN.get(k)
+      return { daNhac: NHAC.get(k) ?? null, nghi: NGHI.get(k) ?? null, chotCa: xn ? { kieu: xn.kieu, ca: xn.ca, loi: xn.loi } : null,
+        giamDoc: GIAM_DOC.get(k) ?? null }
+    }
+    const phep = coLuat7 && empIds.length ? await db.sql<{ employee_id: string; tu: string; den: string }>(
+      `select employee_id, start_date::text as tu, end_date::text as den from leave_requests
+       where status = 'approved' and employee_id in (${empIds.map(q).join(',')}) and end_date >= ${q(TU_LUAT)}::date`) : []
+    const nghiPhep = (empId: string, ngay: string) => phep.some(l => l.employee_id === empId && l.tu <= ngay && l.den >= ngay)
+    // "Đã đăng ký mặt" = có lượt quẹt thật đầu tiên (mọi thời gian, bỏ quẹt thử) — ngày trước đó không thể quẹt, không xét
+    const dauMa = new Map<string, number>()
+    if (coLuat7) {
+      for (const r of await db.sql<{ ma: string; dau: string }>(
+        `select ma, min(punch_at) as dau from mcc_punches where device_code = ${q(tc.may)} and not bo_qua group by ma`)) {
+        const t = ms(r.dau)
+        if (t != null) dauMa.set(r.ma, t)
+      }
+      for (const l of luot) if (!l.boQua) dauMa.set(l.maGoc, Math.min(dauMa.get(l.maGoc) ?? Infinity, l.t))
+    }
+    const dangKyCua = (empId: string) => Math.min(...(maCua.get(empId) ?? []).map(m => dauMa.get(m.ma) ?? Infinity), Infinity)
+
     // ── Xếp ca từng người theo ca của kíp → dòng mong muốn
     type DongMoi = Omit<DongCong, 'id'>
     const muon = new Map<string, { dong: DongMoi; ten: string; ma: string; kip: string; phien: PhienLam }>()
     const boQuaNgay: string[] = []
     const boQuaKhoaTay: string[] = []
     const truocNgayBatDau: string[] = []
-    // Khoá so dòng cũ ↔ phiên mới: giờ vào; phiên thiếu vào thì giờ ra
-    const khoaPhien = (empId: string, vao: number | null, ra: number | null) => `${empId}|${vao != null ? vao : `r${ra}`}`
+    // Khoá so dòng cũ ↔ phiên mới: giờ vào; phiên thiếu vào thì giờ ra; dòng KHÔNG giờ (ngày không quẹt đã xác nhận — luật 7) thì
+    // ngày công (mỗi người mỗi ngày tối đa một dòng như vậy)
+    const khoaPhien = (empId: string, vao: number | null, ra: number | null, ngay: string) =>
+      `${empId}|${vao != null ? vao : ra != null ? `r${ra}` : `d${ngay}`}`
     // "Hoàn thành ca": chốt đúng ca đó + ĐỦ CÔNG (giờ chuẩn, không trễ / về sớm), GIỮ giờ máy. "Về sớm thật": chốt đúng ca đó
     // theo GIỜ MÁY (chotTheoGioMay — trễ / về sớm / giờ làm như phiên tự chốt; thiếu ra thì lấy lần quẹt thêm cuối làm giờ ra).
     // Người đó có 1 phiên trong ngày → áp cho phiên đó; ngày nhiều phiên (vd ngày làm 2 ca) → áp cho ĐÚNG MỘT phiên đang nói tới
@@ -498,20 +548,15 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
         }
         if (hop[0] !== p) return p
       }
+      // cờ hcChot: luật 7 cần biết phiên này do HÀNH CHÍNH chốt (phiên thiếu lượt máy tự chốt theo lịch thì không được tính)
       if (xn.kieu === 've_som') {
         const kq = chotTheoGioMay(p, ca, xn.loi)
         if (typeof kq === 'string') { inRa.push(`  ⚠ ${ten} ${p.ngay}: chưa áp lời "về sớm thật" (${ca.ten}) — ${kq}`); return p }
         daApXacNhan.add(khoa)
-        return kq
+        return { ...kq, hcChot: 've_som_that' }
       }
       daApXacNhan.add(khoa)
-      const may = p.vao != null && p.ra != null ? `vào ${gioVN(p.vao)}, ra ${gioVN(p.ra)}`
-        : p.vao != null ? `vào ${gioVN(p.vao)}, không có lượt ra` : `ra ${gioVN(p.ra!)}, không có lượt vào`
-      return {
-        ...p, trangThai: 'da_chot', ca, phuongAn: [],
-        cong: ca.cong, phutLam: Math.round(ca.gioChuan * 60), phutTre: 0, phutVeSom: 0, phutOLai: 0, trangThaiCong: 'present',
-        lyDo: `${ca.ten} — ${xn.loi} (tính đủ ca). Máy: ${may}.`,
-      }
+      return { ...hoanThanhCa(p, ca, xn.loi), hcChot: 'hoan_thanh_ca' }
     }
     // "Giờ vào thật" (đăng ký mặt giữa ca): KHÔNG chốt ca, phiên vẫn chờ RA; khi chốt thì trễ + phút làm tính từ giờ vào thật.
     // Đi kèm "Về sớm thật" được (trễ tính lại từ giờ vào thật, giữ phút về sớm); kèm "Hoàn thành ca" thì bỏ (đủ công, không trễ)
@@ -545,6 +590,9 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
         lyDo: `${p.lyDo.replace(/ Trễ [^.]*\./, '')}${ghiXn}${phutTre ? ` Trễ ${thoiLuong(phutTre)} (tính từ giờ vào thật).` : ' Không tính trễ.'}`,
       }
     }
+    // Lượt 1 — xếp ca từng người theo ca của kíp + áp lời xác nhận của Hành chính
+    type NguoiNap = { e: (typeof nv)[number]; ma: string; ngayKhoa: Set<string>; phien: PhienLam[] }
+    const dsNap: NguoiNap[] = []
     for (const { e, ma, t, ngayKhoa, phienCoDinh } of nguoi) {
       // Ca dự kiến = ca của kíp ngày đó (đã xác nhận hoặc đang suy); kíp nghỉ / chưa rõ → không có lịch, xếp theo giờ quẹt
       const caDuKien = (ngay: string) => {
@@ -552,13 +600,80 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
         const v = k ? caKip.get(`${k.code}|${ngay}`) : undefined
         return v && v !== KIP_NGHI ? v : null
       }
-      const tenKip = kipCua(e.id, HOM_NAY)?.name ?? 'chưa xếp kíp'
-      const dsPhien = xepCaMotNguoi(t, caMau, { bayGio: BAY_GIO, phienCoDinh, caDuKien })
+      const dsPhien = xepCaMotNguoi(t, caMau, { bayGio: BAY_GIO, phienCoDinh, caDuKien, luat: LUAT_NAP })
       const phienNgay = new Map<string, PhienLam[]>()
       for (const x of dsPhien) phienNgay.set(x.ngay, [...(phienNgay.get(x.ngay) ?? []), x])
-      for (const p0 of dsPhien) {
-        const cungNgay = phienNgay.get(p0.ngay) ?? [p0]
-        const p = apGioVao(apXacNhan(p0, e.id, cungNgay, e.full_name), e.id, cungNgay.length, e.full_name)
+      dsNap.push({
+        e, ma, ngayKhoa,
+        phien: dsPhien.map(p0 => {
+          const cungNgay = phienNgay.get(p0.ngay) ?? [p0]
+          return apGioVao(apXacNhan(p0, e.id, cungNgay, e.full_name), e.id, cungNgay.length, e.full_name)
+        }),
+      })
+    }
+
+    // Luật 7 — ngày PHẢI quẹt của từng người: kíp có ca (đã xác nhận hoặc đang suy) và ca cuối đã hết + 90', người thuộc kíp
+    // hôm đó, đã có lượt quẹt thật từ trước ngày đó (đã đăng ký mặt), không có đơn nghỉ / công tác duyệt, ngày chưa khoá tay /
+    // không có dòng app. Kíp hôm đó phải có ÍT NHẤT MỘT NỬA số người như vậy có phiên — ít hơn thì có thể máy không ghi được
+    // (mất điện, hỏng) → không xét "không quẹt" ngày đó. Người chưa có lượt nào trong khoảng nạp vẫn được xét (cả ngày vắng mặt).
+    const ngayPhaiQuetCua = new Map<string, NgayPhaiQuet[]>()
+    const ngaySau = (d: string) => ngayVN(mocVN(d, '12:00') + NGAY_MS)
+    if (coLuat7 && TU_LUAT <= HOM_NAY) {
+      for (const e of nv) {
+        if (e.bp !== BO_PHAN || e.status !== 'active' || dsNap.some(x => x.e.id === e.id) || !maChinhCua.has(e.id)) continue
+        const khongPhaiMay = daCo.filter(d => d.employee_id === e.id && d.check_in_device !== MARKER)
+        dsNap.push({ e, ma: maChinhCua.get(e.id)!, ngayKhoa: new Set(khongPhaiMay.map(d => d.date)), phien: [] })
+      }
+      const coPhienNgay = new Map(dsNap.map(x => [x.e.id, new Set(x.phien.map(p => p.ngay))]))
+      for (const code of [...new Set(kipTrongKhoang.map(k => k.code))].sort()) {
+        const tenKipNay = kipTrongKhoang.find(k => k.code === code)?.name ?? code
+        for (let d = TU_LUAT; d <= HOM_NAY; d = ngaySau(d)) {
+          const maCa = caKip.get(`${code}|${d}`)
+          if (!maCa || maCa === KIP_NGHI) continue
+          const caDs = tachCaKip(maCa).map(c => caMau.find(x => x.code === c)).filter((c): c is CaMau => !!c)
+          if (!caDs.length) continue
+          const caCuoi = caDs[caDs.length - 1]
+          const hetCa = mocVN(caCuoi.quaDem ? ngaySau(d) : d, caCuoi.ketThuc) + LUAT_DUNG.raSauHetCaPhut * 60_000
+          if (hetCa > BAY_GIO) continue
+          const tv = dsNap.filter(x => kipCua(x.e.id, d)?.code === code && dangKyCua(x.e.id) < mocVN(d, '00:00')
+            && !nghiPhep(x.e.id, d) && !x.ngayKhoa.has(d) && !laKhoaTay(x.e.id, d))
+          if (!tv.length) continue
+          const coMat = tv.filter(x => coPhienNgay.get(x.e.id)?.has(d)).length
+          if (coMat * 2 < tv.length) {
+            inRa.push(`  ⚠ ${tenKipNay} ${d}: chỉ ${coMat}/${tv.length} người có lượt quẹt — không xét "không quẹt lượt nào" ngày này (máy có thể không ghi được)`)
+            continue
+          }
+          for (const x of tv) {
+            if (coPhienNgay.get(x.e.id)?.has(d)) continue
+            ngayPhaiQuetCua.set(x.e.id, [...(ngayPhaiQuetCua.get(x.e.id) ?? []), { ngay: d, ca: caDs }])
+          }
+        }
+      }
+    }
+
+    // Lượt 2 — luật 7 (thiếu lượt quẹt) rồi dòng công mong muốn
+    const lanThieuLuot: { e: (typeof nv)[number]; l: LanThieuLuot }[] = []
+    const xnLuat7 = new Set<string>() // lời "Hoàn thành ca" cho ngày không quẹt — luật 7 đã nhận, không báo "chưa áp được"
+    for (const { e, ma, ngayKhoa, phien } of dsNap) {
+      const tenKip = kipCua(e.id, HOM_NAY)?.name ?? 'chưa xếp kíp'
+      let dsPhien = phien
+      if (coLuat7) {
+        // phiên trước ngày bắt đầu / ngày khoá tay / ngày có dòng app: máy không ghi → cũng không thành lần thiếu lượt
+        const ngoai = (p: PhienLam) => p.ngay < TU || laKhoaTay(e.id, p.ngay) || ngayKhoa.has(p.ngay)
+        const r = apLuatThieuLuot(phien.filter(p => !ngoai(p)), caMau, {
+          ngayPhaiQuet: ngayPhaiQuetCua.get(e.id) ?? [], xuLy: ngay => xuLyCua(e.id, ngay), luat: LUAT_NAP,
+        })
+        dsPhien = [...phien.filter(ngoai), ...r.phien].sort((a, b) => a.moc - b.moc)
+        for (const l of r.lan) {
+          lanThieuLuot.push({ e, l })
+          const k = `${e.id}|${l.ngay}`
+          if (l.loai === 'khong_quet' && PHIEN_XAC_NHAN.has(k)) {
+            xnLuat7.add(k)
+            if (l.daTinhCong) daApXacNhan.add(k)
+          }
+        }
+      }
+      for (const p of dsPhien) {
         if (p.ngay < TU) {
           truocNgayBatDau.push(`${e.full_name} (${tenKip}) ${p.ngay}: ${p.lyDo}`)
           continue
@@ -566,7 +681,8 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
         if (laKhoaTay(e.id, p.ngay)) { boQuaKhoaTay.push(`${e.full_name} ${p.ngay}`); continue }
         if (ngayKhoa.has(p.ngay)) { boQuaNgay.push(`${e.full_name} ${p.ngay} (đã có dòng app/sửa tay)`); continue }
         const chot = p.trangThai === 'da_chot' && p.ca
-        const phuongAn = p.trangThai === 'cho_xac_nhan' && p.phuongAn.length ? `\nPhương án: ${p.phuongAn.map(x => x.moTa).join(' / ')}` : ''
+        const phuongAn = (p.trangThai === 'cho_xac_nhan' || p.trangThai === 'thieu_luot') && p.phuongAn.length
+          ? `\nPhương án: ${p.phuongAn.map(x => x.moTa).join(' / ')}` : ''
         const dongMoi: DongMoi = {
           employee_id: e.id, date: p.ngay, shift_date: p.ngay,
           check_in_time: iso(p.vao), check_out_time: iso(p.ra),
@@ -580,10 +696,11 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
           is_gps_verified: true, check_in_device: MARKER,
           notes: `${GHI_CHU_CUA_MAY}${ma} · ${tenKip} · ${TRANG_THAI_PHIEN_LABEL[p.trangThai]}\n${p.lyDo}${phuongAn}`,
         }
-        muon.set(khoaPhien(e.id, p.vao, p.ra), { dong: dongMoi, ten: e.full_name, ma, kip: tenKip, phien: p })
+        muon.set(khoaPhien(e.id, p.vao, p.ra, p.ngay), { dong: dongMoi, ten: e.full_name, ma, kip: tenKip, phien: p })
       }
     }
     for (const [k, xn] of PHIEN_XAC_NHAN) {
+      if (xnLuat7.has(k) && !daApXacNhan.has(k)) continue // ngày không quẹt: lý do chưa tính nằm ở bảng thiếu lượt
       if (!daApXacNhan.has(k) && k.split('|')[1] >= TU) inRa.push(`  ⚠ Lời xác nhận "${TEN_KIEU_CHOT[xn.kieu]}" ${tenXn(k)} chưa áp được (không thấy phiên phù hợp của người đó ngày đó)`)
     }
     if (daApXacNhan.size) inRa.push(`  ✔ Đã áp lời xác nhận từng người: ${[...daApXacNhan].map(tenXn).join(', ')}`)
@@ -594,7 +711,7 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
 
     // ── So với dòng máy đã có (dòng máy của ngày đã khoá tay KHÔNG vào phép so → không bao giờ bị sửa / xoá)
     const dongMay = daCo.filter(d => d.check_in_device === MARKER && d.date >= TU && !laKhoaTay(d.employee_id, d.date))
-    const daCoTheoKhoa = new Map(dongMay.map(d => [khoaPhien(d.employee_id, ms(d.check_in_time), ms(d.check_out_time)), d]))
+    const daCoTheoKhoa = new Map(dongMay.map(d => [khoaPhien(d.employee_id, ms(d.check_in_time), ms(d.check_out_time), d.date), d]))
     const them: DongMoi[] = []
     const sua: { id: string; dong: DongMoi; khac: string[] }[] = []
     const xoa: DongCong[] = []
@@ -616,6 +733,33 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
       else giuNguyen++
     }
     for (const [khoa, d] of daCoTheoKhoa) if (!muon.has(khoa)) xoa.push(d)
+
+    // ── Luật 7: bảng các lần thiếu lượt (mcc_thieu_luot) — chỉ ghi dòng đổi, xoá dòng không còn (từ ngày luật áp)
+    type DongThieuLuot = {
+      employee_id: string; moc: string; ngay: string; loai: string; lan: number | null; can_giam_doc: boolean; ca_goi_y: string | null
+      gio_may: string; da_tinh_cong: boolean; ca_tinh: string | null; cong: number; vuong: string[]; ly_do: string
+    }
+    const tlMuon = new Map<string, DongThieuLuot>()
+    for (const { e, l } of lanThieuLuot) {
+      if (l.ngay < TU_LUAT) continue
+      tlMuon.set(`${e.id}|${l.moc}`, {
+        employee_id: e.id, moc: new Date(l.moc).toISOString(), ngay: l.ngay, loai: l.loai, lan: l.lan, can_giam_doc: l.canGiamDoc,
+        ca_goi_y: l.caGoiY, gio_may: l.gioMay, da_tinh_cong: l.daTinhCong, ca_tinh: l.caTinh, cong: l.cong, vuong: [...l.vuong],
+        ly_do: l.lyDo,
+      })
+    }
+    const tlCu = coLuat7 ? await db.sql<Omit<DongThieuLuot, 'moc'> & { moc_ms: number }>(
+      `select employee_id, (extract(epoch from moc) * 1000)::bigint as moc_ms, ngay::text as ngay, loai, lan, can_giam_doc, ca_goi_y,
+              gio_may, da_tinh_cong, ca_tinh, cong, vuong, ly_do
+       from mcc_thieu_luot where device_code = ${q(tc.may)} and ngay >= ${q(TU_LUAT)}::date`) : []
+    const tlCuTheoKhoa = new Map(tlCu.map(c => [`${c.employee_id}|${Number(c.moc_ms)}`, c]))
+    const giongTL = (c: Omit<DongThieuLuot, 'moc'>, m: DongThieuLuot) => c.ngay === m.ngay && c.loai === m.loai
+      && (c.lan ?? null) === m.lan && !!c.can_giam_doc === m.can_giam_doc && (c.ca_goi_y ?? null) === m.ca_goi_y
+      && c.gio_may === m.gio_may && !!c.da_tinh_cong === m.da_tinh_cong && (c.ca_tinh ?? null) === m.ca_tinh
+      && Number(c.cong) === m.cong && (c.vuong ?? []).join(',') === m.vuong.join(',') && c.ly_do === m.ly_do
+    const tlGhi = [...tlMuon.entries()].filter(([k, m]) => { const c = tlCuTheoKhoa.get(k); return !c || !giongTL(c, m) }).map(([, m]) => m)
+    const tlXoa = tlCu.filter(c => !tlMuon.has(`${c.employee_id}|${Number(c.moc_ms)}`))
+    const tlChuaXong = lanThieuLuot.filter(x => x.l.lan != null && !x.l.daTinhCong).length
 
     // ── In ca của kíp
     log('')
@@ -664,20 +808,39 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
     if (!soCo) log(`Sổ dòng máy (ERP) chưa có — lần GHI THẬT tới sẽ lập sổ từ ${chuaCoTrongSo} dòng máy đang có.`)
     else if (chuaCoTrongSo) log(`⚠ ${chuaCoTrongSo} dòng máy chưa có trong sổ (lần ghi trước có thể bị ngắt giữa chừng) — nhận là dòng của máy.`)
     if (chuaGhep.length) log(`Mã máy có quẹt nhưng chưa ghép nhân viên: ${chuaGhep.join(', ')}`)
+    if (!coLuat7) {
+      log('⚠ Chưa có bảng luật 7 (hr_mcc_p3_thieu_luot.sql) — vẫn dùng luật quên quẹt ra cũ (tự chốt tối đa 2 lần/tháng) cho mọi ngày')
+    } else if (TU_LUAT <= HOM_NAY || lanThieuLuot.length) {
+      log('')
+      log(`THIẾU LƯỢT QUẸT (luật 7, ngày công từ ${TU_LUAT}): ${lanThieuLuot.length} lần · chưa tính công ${tlChuaXong}`)
+      for (const { e, l } of [...lanThieuLuot].sort((a, b) => a.l.moc - b.l.moc || a.e.full_name.localeCompare(b.e.full_name, 'vi'))) {
+        const kq = l.lan == null ? 'không đi làm — không tính lần'
+          : l.daTinhCong ? `ĐÃ tính công ${tenCaKip(l.caTinh ?? '', caMau)} · ${String(l.cong).replace('.', ',')} công`
+          : `chưa tính công — thiếu: ${l.vuong.map(v => VUONG_THIEU_LUOT_LABEL[v]).join(', ')}`
+        log(`  ${e.full_name} ${l.ngay} · ${LOAI_THIEU_LUOT_LABEL[l.loai]} (${l.gioMay})${l.lan != null ? ` · lần ${l.lan}` : ''}`
+          + `${l.canGiamDoc ? ' · cần ảnh phiếu Giám đốc' : ''} · ${kq}`)
+      }
+      log(`  Bảng thiếu lượt trên ERP: ghi ${tlGhi.length} · xoá ${tlXoa.length}`)
+    }
     log('')
     log(`Phiên: ${Object.entries(demTT).map(([k, v]) => `${TRANG_THAI_PHIEN_LABEL[k as PhienLam['trangThai']]} ${v}`).join(' · ') || 'không có'}`)
     log(`Kế hoạch: thêm ${them.length} · sửa ${sua.length} · xoá ${xoa.length} · giữ nguyên ${giuNguyen}`)
     if (sua.length) log(`  (cột đổi khi sửa: ${[...new Set(sua.flatMap(s => s.khac))].join(', ')})`)
     const tenNV = new Map(nv.map(x => [x.id, x.full_name]))
-    for (const d of them) log(`  thêm: ${tenNV.get(d.employee_id) ?? d.employee_id.slice(0, 8)} ${d.date} ${d.check_in_time ? `vào ${gioVN(ms(d.check_in_time)!)}` : ''}${d.check_out_time ? ` ra ${gioVN(ms(d.check_out_time)!)}` : ''}`)
+    const gioDong = (d: { check_in_time: string | null; check_out_time: string | null }) =>
+      d.check_in_time || d.check_out_time
+        ? `${d.check_in_time ? `vào ${gioVN(ms(d.check_in_time)!)}` : ''}${d.check_out_time ? ` ra ${gioVN(ms(d.check_out_time)!)}` : ''}`.trim()
+        : 'không giờ (ngày không quẹt — đã xác nhận theo luật 7)'
+    for (const d of them) log(`  thêm: ${tenNV.get(d.employee_id) ?? d.employee_id.slice(0, 8)} ${d.date} ${gioDong(d)}`)
     for (const s of sua) log(`  sửa: ${tenNV.get(s.dong.employee_id) ?? s.dong.employee_id.slice(0, 8)} ${s.dong.date} (${s.khac.join(', ')})`)
-    const ngayKhoaCua = new Map(nguoi.map(n => [n.e.id, n.ngayKhoa]))
+    const ngayKhoaCua = new Map(dsNap.map(n => [n.e.id, n.ngayKhoa]))
     const xoaLa: string[] = [] // dòng xoá KHÔNG có dòng thay → dừng, không ghi
     for (const d of xoa) {
-      const gio = d.check_in_time ? `vào ${gioVN(ms(d.check_in_time)!)}` : `ra ${d.check_out_time ? gioVN(ms(d.check_out_time)!) : '?'}`
-      const ten = `${tenNV.get(d.employee_id) ?? d.employee_id.slice(0, 8)} ${d.date} ${gio}`
+      const ten = `${tenNV.get(d.employee_id) ?? d.employee_id.slice(0, 8)} ${d.date} ${gioDong(d)}`
+      // Dòng KHÔNG giờ chỉ có vì Hành chính đã xác nhận ngày không quẹt (luật 7) — lời đó huỷ / không còn đủ bước thì bỏ là đúng
       const vi = ngayKhoaCua.get(d.employee_id)?.has(d.date) ? 'RÚT — ngày đã có dòng app/sửa tay, máy nhường để khỏi trùng công'
         : them.some(x => x.employee_id === d.employee_id && x.date === d.date) ? 'GHÉP LẠI — có dòng mới cùng người cùng ngày thay vào'
+        : !d.check_in_time && !d.check_out_time ? 'BỎ — ngày không quẹt: lời xác nhận đã huỷ hoặc chưa đủ bước (luật 7)'
         : '⚠ KHÔNG có dòng thay — xem tay trước khi ghi'
       if (vi.startsWith('⚠')) xoaLa.push(ten)
       log(`  xoá: ${ten} (${vi})`)
@@ -689,6 +852,7 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
       : xoaLa.length && !tc.choXoa ? `${xoaLa.length} dòng xoá không có dòng thay: ${xoaLa.join('; ')}` : null
     if (xoaLa.length && tc.choXoa) log(`  ✔ Người có quyền đã đồng ý xoá ${xoaLa.length} dòng không có dòng thay: ${xoaLa.join('; ')}`)
     const tomTat = () => [`lượt quẹt đã về tới ${gioNgayVN(BAY_GIO)}${mayCham ? ' (⚠ máy chấm công chưa đọc được)' : ''}`,
+      tlChuaXong ? `thiếu lượt quẹt chưa tính công: ${tlChuaXong}` : '',
       chuaGhep.length ? `mã chưa ghép: ${chuaGhep.join(', ')}` : '',
       khoaMoi.length ? `khoá tay mới: ${khoaMoi.map(k => `${tenKhoa(k)} (${so.khoa_tay[k].ly_do})`).join('; ')}` : '']
       .filter(Boolean).join(' · ')
@@ -696,6 +860,7 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
       gio_tinh: new Date(BAY_GIO).toISOString(), doc_may_luc: docLuc != null ? new Date(docLuc).toISOString() : null, may_cham: mayCham,
       ma_chua_ghep: chuaGhep, so_luot_kho: soLuotKho,
       ...(xoaLa.length ? { xoa_khong_thay: xoaLa, da_dong_y_xoa: !!tc.choXoa } : {}),
+      ...(coLuat7 ? { thieu_luot: lanThieuLuot.length, thieu_luot_chua_tinh: tlChuaXong } : {}),
     }
 
     if (!tc.thucHien) {
@@ -703,11 +868,13 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
       log('')
       log(`TỰ ĐỘNG (chạy khô): ${chan ? `SẼ DỪNG, không ghi gì — ${chan}` : them.length + sua.length + xoa.length ? 'sẽ ghi' : 'dòng công không có gì đổi'}`)
       log(`Gợi ý ca kíp sẽ đổi: ${doi.length} ngày-kíp${doi.length ? ` (${doi.map(g => `${g.work_date}`).join(', ')})` : ''}`)
-      const coDoi = them.length + sua.length + xoa.length + doi.length + khoaMoi.length > 0
+      const coDoi = them.length + sua.length + xoa.length + doi.length + khoaMoi.length + tlGhi.length + tlXoa.length > 0
       return {
         ketQua: chan ? 'dung' : coDoi ? 'da_ghi' : 'khong_doi',
-        thongDiep: `CHẠY KHÔ · ${chan ? `sẽ dừng — ${chan}` : `sẽ thêm ${them.length} · sửa ${sua.length} · xoá ${xoa.length} · gợi ý ca kíp ${doi.length}`} · ${tomTat()}`,
-        dong, chiTiet: { ...chiTietChung, them: them.length, sua: sua.length, xoa: xoa.length, goi_y: doi.length, khoa_tay_moi: khoaMoi.length },
+        thongDiep: `CHẠY KHÔ · ${chan ? `sẽ dừng — ${chan}` : `sẽ thêm ${them.length} · sửa ${sua.length} · xoá ${xoa.length} · gợi ý ca kíp ${doi.length}`
+          + `${tlGhi.length + tlXoa.length ? ` · bảng thiếu lượt ghi ${tlGhi.length} / xoá ${tlXoa.length}` : ''}`} · ${tomTat()}`,
+        dong, chiTiet: { ...chiTietChung, them: them.length, sua: sua.length, xoa: xoa.length, goi_y: doi.length, khoa_tay_moi: khoaMoi.length,
+          thieu_luot_ghi: tlGhi.length, thieu_luot_xoa: tlXoa.length },
       }
     }
     if (chan) {
@@ -754,12 +921,26 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
     if (doi.length) await db.rest('POST', 'shift_team_days?on_conflict=team_id,work_date', doi, 'resolution=merge-duplicates,return=minimal')
     log(`ĐÃ GHI GỢI Ý CA KÍP: ${doi.length} ngày-kíp (chỉ ngày-kíp có gợi ý đổi).`)
 
-    const coDoi = them.length + sua.length + xoa.length + doi.length + khoaMoi.length > 0
+    // Luật 7 — bảng các lần thiếu lượt (màn Hành chính đọc): chỉ dòng đổi + xoá dòng không còn
+    if (tlGhi.length) {
+      const luc = new Date().toISOString()
+      await db.rest('POST', 'mcc_thieu_luot?on_conflict=device_code,employee_id,moc',
+        tlGhi.map(r => ({ device_code: tc.may, ...r, cap_nhat: luc })), 'resolution=merge-duplicates,return=minimal')
+    }
+    for (const c of tlXoa) {
+      await db.rest('DELETE', `mcc_thieu_luot?device_code=eq.${encodeURIComponent(tc.may)}&employee_id=eq.${c.employee_id}`
+        + `&moc=eq.${encodeURIComponent(new Date(Number(c.moc_ms)).toISOString())}`, undefined, 'return=minimal')
+    }
+    if (coLuat7) log(`ĐÃ GHI BẢNG THIẾU LƯỢT: ghi ${tlGhi.length} · xoá ${tlXoa.length}.`)
+
+    const coDoi = them.length + sua.length + xoa.length + doi.length + khoaMoi.length + tlGhi.length + tlXoa.length > 0
     const chiTiet = [...them.map(d => `+${tenNV.get(d.employee_id) ?? '?'} ${d.date}`), ...sua.map(s => `~${tenNV.get(s.dong.employee_id) ?? '?'} ${s.dong.date}`),
       ...xoa.map(d => `−${tenNV.get(d.employee_id) ?? '?'} ${d.date}`)]
-    const td = `thêm ${them.length} · sửa ${sua.length} · xoá ${xoa.length} · gợi ý ca kíp ${doi.length} · ${tomTat()}${chiTiet.length ? ` · ${chiTiet.slice(0, 40).join(', ')}${chiTiet.length > 40 ? '…' : ''}` : ''}`
+    const td = `thêm ${them.length} · sửa ${sua.length} · xoá ${xoa.length} · gợi ý ca kíp ${doi.length}`
+      + `${tlGhi.length + tlXoa.length ? ` · bảng thiếu lượt ghi ${tlGhi.length} / xoá ${tlXoa.length}` : ''} · ${tomTat()}`
+      + `${chiTiet.length ? ` · ${chiTiet.slice(0, 40).join(', ')}${chiTiet.length > 40 ? '…' : ''}` : ''}`
     const ct = { ...chiTietChung, them: them.length, sua: sua.length, xoa: xoa.length, goi_y: doi.length, khoa_tay_moi: khoaMoi.length,
-      so_dong_may: Object.keys(so.dong).length }
+      so_dong_may: Object.keys(so.dong).length, thieu_luot_ghi: tlGhi.length, thieu_luot_xoa: tlXoa.length }
     await bao(coDoi ? 'da_ghi' : 'khong_doi', td, ct, {
       bay_gio_ghi: new Date(Math.max(BAY_GIO, bayGioGhiTruoc ?? 0)).toISOString(),
       so_luot_kho: Math.max(soLuotKho, dev.so_luot_kho ?? 0),

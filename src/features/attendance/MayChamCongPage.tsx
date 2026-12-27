@@ -23,9 +23,10 @@ import { useDebounce } from '../../hooks/useDebounce'
 import { LUAT_XEP_CA, thoiLuong } from '../../lib/xepCaMayChamCong'
 import {
   dichLoiMcc, laXacNhanChotCa, maCanXem, mccDangChayThu, mccService, MCC_DOC_COLORS, MCC_DOC_LABELS, MCC_NAP_COLORS, MCC_NAP_LABELS, MCC_NHAT_KY_LOAI_COLORS,
-  MCC_NHAT_KY_LOAI_LABELS, MCC_XAC_NHAN_COLORS, MCC_XAC_NHAN_LABELS, trangThaiDocMay,
+  MCC_NHAT_KY_LOAI_LABELS, MCC_NHAT_KY_SUA_LABELS, MCC_XAC_NHAN_COLORS, MCC_XAC_NHAN_LABELS, trangThaiDocMay,
 } from '../../services/mccService'
 import type { MccKetQuaTinh, MccKieuXacNhan, MccLuot, MccMa, MccNhanVienChon, MccNhatKy, MccThietBi, MccXacNhan } from '../../services/mccService'
+import ThieuLuotQuetPanel from './ThieuLuotQuet'
 import { addDaysStr, todayVN } from '../../utils/dateVN'
 import { fmtDate, fmtDateTime, fmtNum } from '../../utils/format'
 
@@ -172,6 +173,7 @@ export default function MayChamCongPage() {
             { key: 'ma', label: `Mã trên máy${canXem ? ` · ${canXem} cần xem` : ''}`, children: <TabMa tb={tb} maQ={maQ} chiXem={thu} /> },
             { key: 'luot', label: 'Lượt quẹt', children: <TabLuot tb={tb} dsMa={maQ.data ?? []} chiXem={thu} /> },
             { key: 'xn', label: 'Xác nhận từng người', children: <TabXacNhan may={may} dsMa={maQ.data ?? []} chiXem={thu} /> },
+            { key: 'tl', label: 'Thiếu lượt quẹt', children: <ThieuLuotQuetPanel may={may} chiXem={thu} /> },
             { key: 'nk', label: 'Nhật ký', children: <TabNhatKy may={may} /> },
           ]}
         />
@@ -709,7 +711,7 @@ function TabNhatKy({ may }: { may: string }) {
       title: 'Kết quả', dataIndex: 'ket_qua', width: 160,
       render: (v, x) => x.loai === 'nap' && v in MCC_NAP_LABELS
         ? <EnumTag value={v} labels={MCC_NAP_LABELS} colors={MCC_NAP_COLORS} />
-        : <span className="text-xs text-gray-600">{x.loai === 'doc' ? (v === 'ok' ? 'Đọc được' : 'Không đọc được') : v === 'ghep_ma' ? 'Ghép mã' : v === 'bo_luot' ? 'Bỏ lượt' : v === 'tinh_lai_luot' ? 'Tính lại lượt' : v === 'xac_nhan' ? 'Xác nhận' : v === 'huy_xac_nhan' ? 'Huỷ xác nhận' : v}</span>,
+        : <span className="text-xs text-gray-600">{x.loai === 'doc' ? (v === 'ok' ? 'Đọc được' : 'Không đọc được') : MCC_NHAT_KY_SUA_LABELS[v] ?? v}</span>,
     },
     { title: 'Nội dung', dataIndex: 'thong_diep', render: v => <span className="text-xs text-gray-700 break-words">{v}</span> },
   ]

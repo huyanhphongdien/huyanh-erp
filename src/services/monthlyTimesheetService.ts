@@ -330,9 +330,10 @@ export const monthlyTimesheetService = {
         //   chờ ca trưởng xác nhận → hiện 'V', 0 công, không tính vắng. Lượt app không ca giữ như cũ (HC).
         const laMay = (a: any) => laLuotMayChamCong(a.check_in_device)
         const chuaChot = dayAtts.filter(a => (a.check_in_time || a.check_out_time) && !a.shift_id && laMay(a))
-        // Dòng máy đã có ca mà thiếu giờ vào (ca trưởng xác nhận ca theo lịch kíp) vẫn là một ca đi làm
+        // Dòng máy đã có ca mà thiếu giờ vào (ca trưởng xác nhận ca theo lịch kíp) vẫn là một ca đi làm; dòng máy có ca mà
+        // KHÔNG có giờ nào = ngày không quẹt lượt nào đã được xác nhận theo luật 7 (đã nhắc + xác nhận ca / ảnh phiếu Giám đốc)
         const validAtts = dayAtts.filter(a =>
-          (a.check_in_time || (laMay(a) && a.shift_id && a.check_out_time)) && !chuaChot.includes(a))
+          (a.check_in_time || (laMay(a) && a.shift_id)) && !chuaChot.includes(a))
 
         // Record chính (hiển thị) — ưu tiên record có check_in
         const att = validAtts[0] || chuaChot[0] || dayAtts[0] || null

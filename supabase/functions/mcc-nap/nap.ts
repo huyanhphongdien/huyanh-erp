@@ -25,9 +25,9 @@
 // Luật xếp ca từng người: src/lib/xepCaMayChamCong.ts · suy ca của kíp: src/lib/suyCaKip.ts (một nguồn luật).
 // ============================================================================
 
-import { TRANG_THAI_PHIEN_LABEL, gioVN, mocVN, ngayVN, thoiLuong, tuGioMay, xepCaMotNguoi } from '../../../src/lib/xepCaMayChamCong.ts'
+import { NOI_CA, TRANG_THAI_PHIEN_LABEL, gioVN, mocVN, ngayVN, tachCaKip, thoiLuong, tuGioMay, xepCaMotNguoi } from '../../../src/lib/xepCaMayChamCong.ts'
 import type { CaMau, PhienLam } from '../../../src/lib/xepCaMayChamCong.ts'
-import { KIP_NGHI, suyCaKip, tenCaKip } from '../../../src/lib/suyCaKip.ts'
+import { KIP_NGHI, chuanHoaCaKip, suyCaKip, tenCaKip } from '../../../src/lib/suyCaKip.ts'
 import type { KetQuaSuyKip, ThanhVienKip } from '../../../src/lib/suyCaKip.ts'
 
 /** 6 ca của Bộ phận Sản xuất — KHÔNG có HC Văn phòng (owner 25/12/2026). */
@@ -361,12 +361,18 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
 
     // ── Suy ca của từng kíp theo ngày (TU … hôm nay). Ngày ĐÃ XÁC NHẬN (màn Xác nhận ca kíp) giữ nguyên + làm mốc
     const HOM_NAY = ngayVN(BAY_GIO)
-    const xacNhanErp = await db.sql<{ code: string; ngay: string; ca: string | null; nghi: boolean; boi: string | null }>(
-      `select t.code, d.work_date::text as ngay, s.code as ca, d.confirmed_off as nghi, d.confirmed_by_name as boi
+    // Ngày làm 2 ca (hr_ca_kip_p2): ca thứ 2 ở confirmed_shift2_id / suggested_shift2_id. Đọc qua to_jsonb để chạy được cả khi
+    // migration chưa áp (cột chưa có → NULL); GHI cột mới chỉ khi cột đã có (PostgREST báo lỗi nếu gửi cột lạ).
+    const coCa2 = (await db.sql<{ n: number }>(
+      `select count(*)::int as n from information_schema.columns
+       where table_schema = 'public' and table_name = 'shift_team_days' and column_name in ('suggested_shift2_id', 'confirmed_shift2_id')`))[0]?.n === 2
+    const xacNhanErp = await db.sql<{ code: string; ngay: string; ca: string | null; ca2: string | null; nghi: boolean; boi: string | null }>(
+      `select t.code, d.work_date::text as ngay, s.code as ca, s2.code as ca2, d.confirmed_off as nghi, d.confirmed_by_name as boi
        from shift_team_days d
        join shift_teams t on t.id = d.team_id
        join departments dp on dp.id = t.department_id
        left join shifts s on s.id = d.confirmed_shift_id
+       left join shifts s2 on s2.id = (to_jsonb(d) ->> 'confirmed_shift2_id')::uuid
        where dp.code = ${q(BO_PHAN)} and d.confirmed_at is not null and d.work_date >= (${q(TU)}::date - 7)`)
     const caKip = new Map<string, string>() // `${mã kíp}|${ngày}` → mã ca | NGHI
     type MocKip = { ngay: string; ca: string; nguon: string }
@@ -386,9 +392,11 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
       if (!tv.length) continue
       const moc: MocKip[] = []
       for (const x of xacNhanErp.filter(y => y.code === code)) {
-        const ca = x.nghi ? KIP_NGHI : x.ca
-        if (!ca || (ca !== KIP_NGHI && !caMau.some(c => c.code === ca))) {
-          inRa.push(`  ⚠ ${code} ${x.ngay}: ca đã xác nhận (${x.ca ?? '—'}) không thuộc ${CA_SAN_XUAT.length} ca sản xuất — bỏ mốc này`)
+        const ma = x.nghi ? KIP_NGHI : x.ca ? (x.ca2 ? `${x.ca}${NOI_CA}${x.ca2}` : x.ca) : null
+        const ca = ma ? chuanHoaCaKip(ma, caMau) : null // ngày 2 ca → mã ghép, ca sớm trước
+        if (!ca) {
+          inRa.push(`  ⚠ ${code} ${x.ngay}: ca đã xác nhận (${ma ? tenCaKip(ma, caMau) : '—'}) không thuộc ${CA_SAN_XUAT.length} ca sản xuất `
+            + `hoặc không phải cặp 2 ca hợp lệ — bỏ mốc này`)
           continue
         }
         moc.push({ ngay: x.ngay, ca, nguon: `ERP · ${x.boi ?? '—'}` })
@@ -401,11 +409,14 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
       ketQuaKip.push({ code, teamId: k0.team_id, ten: k0.name, soTV: tv.length, moc, kq })
     }
 
-    // Gợi ý ca kíp ghi lên ERP (màn Xác nhận ca kíp) — chỉ ngày hệ thống TỰ SUY; ngày đã xác nhận giữ nguyên gợi ý cũ
+    // Gợi ý ca kíp ghi lên ERP (màn Xác nhận ca kíp) — chỉ ngày hệ thống TỰ SUY; ngày đã xác nhận giữ nguyên gợi ý cũ.
+    // Ngày 2 ca: ca sớm → suggested_shift_id, ca sau → suggested_shift2_id (chưa có cột thì chỉ ghi ca sớm, lý do vẫn nói 2 ca)
+    const idCaGoiY = (ma: string | null) => (ma && ma !== KIP_NGHI ? tachCaKip(ma).map(m => caId.get(m) ?? null) : [])
     const goiYKip = ketQuaKip.flatMap(({ teamId, kq }) => kq.filter(k => k.nguon !== 'xac_nhan').map(k => ({
       team_id: teamId,
       work_date: k.ngay,
-      suggested_shift_id: k.ca && k.ca !== KIP_NGHI ? caId.get(k.ca) ?? null : null,
+      suggested_shift_id: idCaGoiY(k.ca)[0] ?? null,
+      ...(coCa2 ? { suggested_shift2_id: idCaGoiY(k.ca)[1] ?? null } : {}),
       suggested_off: k.ca === KIP_NGHI,
       suggested_sure: k.nguon === 'chua_ro' ? null : k.chacChan,
       suggested_reason: k.lyDo,
@@ -424,15 +435,17 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
     /** ngày-kíp mà gợi ý ĐỔI so với ERP — chạy 5 phút/lần, đừng ghi lại y nguyên */
     const goiYDoi = async () => {
       if (!goiYKip.length) return []
-      const cu = await db.sql<{ team_id: string; work_date: string; suggested_shift_id: string | null; suggested_off: boolean | null
-        suggested_sure: boolean | null; suggested_reason: string | null; suggested_detail: unknown }>(
-        `select team_id, work_date::text as work_date, suggested_shift_id, suggested_off, suggested_sure, suggested_reason, suggested_detail
-         from shift_team_days where team_id in (${[...new Set(goiYKip.map(g => g.team_id))].map(q).join(',')})
-           and work_date in (${[...new Set(goiYKip.map(g => g.work_date))].map(q).join(',')})`)
+      const cu = await db.sql<{ team_id: string; work_date: string; suggested_shift_id: string | null; suggested_shift2_id: string | null
+        suggested_off: boolean | null; suggested_sure: boolean | null; suggested_reason: string | null; suggested_detail: unknown }>(
+        `select d.team_id, d.work_date::text as work_date, d.suggested_shift_id, (to_jsonb(d) ->> 'suggested_shift2_id') as suggested_shift2_id,
+                d.suggested_off, d.suggested_sure, d.suggested_reason, d.suggested_detail
+         from shift_team_days d where d.team_id in (${[...new Set(goiYKip.map(g => g.team_id))].map(q).join(',')})
+           and d.work_date in (${[...new Set(goiYKip.map(g => g.work_date))].map(q).join(',')})`)
       const cuTheoKhoa = new Map(cu.map(x => [`${x.team_id}|${x.work_date}`, x]))
       return goiYKip.filter(g => {
         const x = cuTheoKhoa.get(`${g.team_id}|${g.work_date}`)
         return !x || x.suggested_shift_id !== g.suggested_shift_id || !!x.suggested_off !== g.suggested_off
+          || (coCa2 && (x.suggested_shift2_id ?? null) !== (g.suggested_shift2_id ?? null))
           || x.suggested_sure !== g.suggested_sure || x.suggested_reason !== g.suggested_reason
           || jsonChuan(x.suggested_detail) !== jsonChuan(g.suggested_detail)
       })
@@ -454,17 +467,30 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
     const truocNgayBatDau: string[] = []
     // Khoá so dòng cũ ↔ phiên mới: giờ vào; phiên thiếu vào thì giờ ra
     const khoaPhien = (empId: string, vao: number | null, ra: number | null) => `${empId}|${vao != null ? vao : `r${ra}`}`
-    // "Hoàn thành ca": chốt đúng ca đó + ĐỦ CÔNG (giờ chuẩn, không trễ / về sớm), GIỮ giờ máy; chỉ khi người đó có đúng 1 phiên trong ngày
+    // "Hoàn thành ca": chốt đúng ca đó + ĐỦ CÔNG (giờ chuẩn, không trễ / về sớm), GIỮ giờ máy. Người đó có 1 phiên trong ngày →
+    // áp cho phiên đó; ngày nhiều phiên (vd ngày làm 2 ca) → áp cho ĐÚNG MỘT phiên đang nói tới ca đó (ca đã chốt, hoặc phương án
+    // đầu khi chờ xác nhận), không rõ phiên nào thì để người xem
     const daApXacNhan = new Set<string>()
-    const apXacNhan = (p: PhienLam, empId: string, soPhienTrongNgay: number, ten: string): PhienLam => {
+    const caCuaPhien = (x: PhienLam) => x.ca?.code ?? (x.phuongAn[0]?.ca.length === 1 ? x.phuongAn[0].ca[0].code : undefined)
+    const apXacNhan = (p: PhienLam, empId: string, cungNgay: PhienLam[], ten: string): PhienLam => {
       const khoa = `${empId}|${p.ngay}`
       const xn = PHIEN_XAC_NHAN.get(khoa)
       if (!xn) return p
       const ca = caMau.find(c => c.code === xn.ca)
-      if (!ca) { inRa.push(`  ⚠ ${ten} ${p.ngay}: ca xác nhận ${xn.ca} không thuộc ${CA_SAN_XUAT.length} ca sản xuất — chưa áp`); return p }
-      if (soPhienTrongNgay !== 1) {
-        inRa.push(`  ⚠ ${ten} ${p.ngay}: có ${soPhienTrongNgay} phiên trong ngày — chưa áp lời xác nhận, cần xem tay`)
+      if (!ca) {
+        if (p === cungNgay[0]) inRa.push(`  ⚠ ${ten} ${p.ngay}: ca xác nhận ${xn.ca} không thuộc ${CA_SAN_XUAT.length} ca sản xuất — chưa áp`)
         return p
+      }
+      if (cungNgay.length !== 1) {
+        const hop = cungNgay.filter(x => caCuaPhien(x) === ca.code)
+        if (hop.length !== 1) {
+          if (p === cungNgay[0]) {
+            inRa.push(`  ⚠ ${ten} ${p.ngay}: có ${cungNgay.length} phiên trong ngày, ${hop.length ? `${hop.length} phiên cùng là ${ca.ten}` : `không phiên nào là ${ca.ten}`}`
+              + ' — chưa áp lời xác nhận, cần xem tay')
+          }
+          return p
+        }
+        if (hop[0] !== p) return p
       }
       daApXacNhan.add(khoa)
       const may = p.vao != null && p.ra != null ? `vào ${gioVN(p.vao)}, ra ${gioVN(p.ra)}`
@@ -515,11 +541,11 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
       }
       const tenKip = kipCua(e.id, HOM_NAY)?.name ?? 'chưa xếp kíp'
       const dsPhien = xepCaMotNguoi(t, caMau, { bayGio: BAY_GIO, phienCoDinh, caDuKien })
-      const soPhienNgay = new Map<string, number>()
-      for (const x of dsPhien) soPhienNgay.set(x.ngay, (soPhienNgay.get(x.ngay) || 0) + 1)
+      const phienNgay = new Map<string, PhienLam[]>()
+      for (const x of dsPhien) phienNgay.set(x.ngay, [...(phienNgay.get(x.ngay) ?? []), x])
       for (const p0 of dsPhien) {
-        const soPhien = soPhienNgay.get(p0.ngay) || 0
-        const p = apGioVao(apXacNhan(p0, e.id, soPhien, e.full_name), e.id, soPhien, e.full_name)
+        const cungNgay = phienNgay.get(p0.ngay) ?? [p0]
+        const p = apGioVao(apXacNhan(p0, e.id, cungNgay, e.full_name), e.id, cungNgay.length, e.full_name)
         if (p.ngay < TU) {
           truocNgayBatDau.push(`${e.full_name} (${tenKip}) ${p.ngay}: ${p.lyDo}`)
           continue
@@ -545,7 +571,7 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
       }
     }
     for (const k of PHIEN_XAC_NHAN.keys()) {
-      if (!daApXacNhan.has(k) && k.split('|')[1] >= TU) inRa.push(`  ⚠ Lời xác nhận "hoàn thành ca" ${tenXn(k)} chưa áp được (không thấy đúng một phiên của người đó ngày đó)`)
+      if (!daApXacNhan.has(k) && k.split('|')[1] >= TU) inRa.push(`  ⚠ Lời xác nhận "hoàn thành ca" ${tenXn(k)} chưa áp được (không thấy phiên phù hợp của người đó ngày đó)`)
     }
     if (daApXacNhan.size) inRa.push(`  ✔ Đã áp lời xác nhận từng người: ${[...daApXacNhan].map(tenXn).join(', ')}`)
     for (const k of GIO_VAO_XAC_NHAN.keys()) {

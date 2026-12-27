@@ -416,6 +416,20 @@ không bắt buộc CCCD, in phiếu nhiệt 80mm. Xem [docs/CAN_MU_LE_KE_HOACH.
   được ghi vào ERP (trang báo riêng dòng này). Test: `node --experimental-strip-types src/lib/__tests__/suyCaKip.test.ts`.
 - HAP-SX có 6 ca (Ca 1/2/3 ngắn, Ca ngày/đêm dài, HC Sản xuất) — KHÔNG có HC Văn phòng (`hr_bo_phan_san_xuat_p2_bo_ca_hc_van_phong.sql`).
   Migration `hr_ca_kip_p1_xac_nhan_ca.sql`. Cả hai đã áp 25/12/2026.
+- **Ngày kíp làm 2 ca** (owner báo 27/12/2026 — ngày đổi kíp: Ca 1 sáng rồi tối quay lại Ca 3): lịch kíp một ngày có thể là mã ghép
+  `'SHORT_1+SHORT_3'` (`NOI_CA`/`tachCaKip` ở xepCaMayChamCong, `capHaiCa`/`chuanHoaCaKip` ở suyCaKip). Cặp hợp lệ = ca sớm KHÔNG qua đêm +
+  ca sau vào sau giờ hết ca sớm ≥ 4 giờ (Ca 1+Ca 3 · Ca 1+Ca đêm · Ca ngày+Ca 3 · HC SX+Ca 3) — luật lặp ở `fn_ca_kip_xac_nhan` và
+  `caKipService.haiCaHopLe` đọc từ lib; sửa lib thì sửa cả hàm DB. Bộ suy chỉ tự nhận ngày 2 ca khi MỖI ca được ≥ nửa số người có phiên làm
+  (vài người tăng ca → kíp vẫn một ca, phiên thêm chờ xác nhận). Ca 1 + Ca 2 LIỀN nhau không phải ngày 2 ca (phiên dài, xếp từng người).
+  DB: `shift_team_days.suggested_shift2_id / confirmed_shift2_id` (ca sớm luôn ở cột cũ), migration `hr_ca_kip_p2_hai_ca_mot_ngay.sql` (đã áp
+  27/12/2026); màn Xác nhận ca kíp có ô "Ca thứ 2 trong ngày". Mỗi phiên khớp ca nào thì chốt ca đó → 2 dòng attendance cùng ngày KHÁC ca (khoá
+  duy nhất employee_id + date + shift_id) → bảng công "2ca". ⚠ Xác nhận ngày đó chỉ "Ca 1" là đè gợi ý 2 ca → phiên Ca 3 thành chờ xác nhận.
+- **Luật công máy ban hành 01/2027 (owner chốt 27/12/2026)** — ngưỡng ở `LUAT_XEP_CA` (xepCaMayChamCong), đổi luật = sửa hằng ở đó:
+  ① Quên ra: quá giờ hết ca 90' không có lượt ra → tự chốt theo lịch kíp + cờ "thiếu lượt ra"; **quá 2 lần/tháng/người → chờ xác nhận
+  (CHƯA code)**. ② Quên vào · ra giữa hai ca · ra trước giờ hết ca hơn 60' → không tự chọn ca, ca trưởng/HC xác nhận trong ngày hoặc hôm sau
+  ở `/attendance/mcc` (ca trưởng chưa có tài khoản ERP). ③ Vào trễ / về sớm: vẫn chốt ca, ghi số phút theo ngưỡng của từng ca (bảng `shifts`);
+  trừ hay không do HCNS quyết ở bảng công. ④ Ngày làm 2 ca: như mục trên. ⑤ Sổ ghép mã máy + xác nhận từng người nằm trên ERP
+  (`mcc_people`, `mcc_xac_nhan`), không còn file trên máy tính trạm.
 
 ## Git
 - Single branch: `main`

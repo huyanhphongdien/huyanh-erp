@@ -7,7 +7,7 @@
  * Ca mẫu = 6 ca của Bộ phận Sản xuất (5 ca sản xuất + HC Sản xuất) — bộ phận KHÔNG có ca HC Văn phòng.
  */
 
-import { KIP_NGHI, suyCaKip } from '../suyCaKip.ts';
+import { KIP_NGHI, capHaiCa, chuanHoaCaKip, suyCaKip, tenCaKip } from '../suyCaKip.ts';
 import type { CaKipDaBiet, KetQuaSuyKip, ThanhVienKip } from '../suyCaKip.ts';
 import { tuGioMay, xepCaMotNguoi } from '../xepCaMayChamCong.ts';
 import type { CaMau } from '../xepCaMayChamCong.ts';
@@ -222,6 +222,94 @@ test('Lần suy cũ trong khoảng đang suy không được giữ — luôn suy
   const tv = nhom(8, ['25 05:50', '25 14:03']);
   const kq = suy(tv, [moc('24', 'LONG_DAY'), moc('25', 'LONG_DAY', false)], '25', '25', '25 15:00');
   assertEqual(kq[0].ca, 'SHORT_1');
+});
+
+// ─── Ngày làm 2 ca (ngày đổi kíp: Ca 1 sáng, tối quay lại Ca 3) ─────────────
+// Kịch bản thật 27/12/2026: kíp đã Ca ngày 25–26, hôm 27 làm Ca 1 (06–14) rồi 22h vào Ca 3 (ra 6h sáng 28).
+const NGAY_26 = ['26 05:50', '26 18:02'];
+const CA1_27 = ['27 05:45', '27 14:05'];
+
+test('Mã ghép: 4 cặp 2 ca hợp lệ (cách ≥ 4 giờ), chuẩn hoá thứ tự, tên ghép', () => {
+  assertEqual(capHaiCa(CA_6).join(','), 'LONG_DAY+SHORT_3,SHORT_1+LONG_NIGHT,SHORT_1+SHORT_3,ADMIN_PROD+SHORT_3');
+  assertEqual(chuanHoaCaKip('SHORT_3+SHORT_1', CA_6), 'SHORT_1+SHORT_3', 'xếp ca sớm trước');
+  assertEqual(chuanHoaCaKip('SHORT_1', CA_6), 'SHORT_1');
+  assertEqual(chuanHoaCaKip(KIP_NGHI, CA_6), KIP_NGHI);
+  assertEqual(chuanHoaCaKip('SHORT_1+SHORT_2', CA_6), null, 'Ca 1 + Ca 2 liền nhau — không phải cặp');
+  assertEqual(chuanHoaCaKip('SHORT_1+SHORT_1', CA_6), null);
+  assertEqual(chuanHoaCaKip('SHORT_1+HC_VP', CA_6), null, 'mã lạ');
+  assertEqual(tenCaKip('SHORT_1+SHORT_3', CA_6), 'Ca 1 (Ngắn) + Ca 3 (Ngắn)');
+});
+
+test('Ngày đổi kíp, 20h (xong Ca 1, chưa ai vào Ca 3) → vẫn Ca 1, chắc', () => {
+  const kq = suy(nhom(16, [...NGAY_26, ...CA1_27]), [moc('26', 'LONG_DAY')], '27', '27', '27 20:00');
+  assertEqual(kq[0].ca, 'SHORT_1');
+  assert(kq[0].chacChan, 'phải chắc');
+});
+
+test('Ngày đổi kíp, 23h (cả kíp đã vào Ca 3 lúc 21:45) → Ca 1 + Ca 3, chắc', () => {
+  const kq = suy(nhom(16, [...NGAY_26, ...CA1_27, '27 21:45']), [moc('26', 'LONG_DAY')], '27', '27', '27 23:00');
+  assertEqual(kq[0].ca, 'SHORT_1+SHORT_3');
+  assert(kq[0].chacChan, 'phải chắc');
+  assert(kq[0].lyDo.startsWith('Ngày làm 2 ca'), kq[0].lyDo);
+  assertEqual(kq[0].soLech, 0);
+});
+
+test('Ngày đổi kíp, 7h sáng 28 (đã ra Ca 3) → 27 = Ca 1 + Ca 3; 28 chưa rõ — lượt 6h không phải vào Ca 1 / Ca ngày', () => {
+  const kq = suy(nhom(16, [...NGAY_26, ...CA1_27, '27 21:45', '28 06:05']), [moc('26', 'LONG_DAY')], '27', '28', '28 07:00');
+  assertEqual(dsCa(kq), 'SHORT_1+SHORT_3,null');
+  assert(kq[0].chacChan);
+  assertEqual(kq[1].nguon, 'chua_ro');
+});
+
+test('Sau ngày 2 ca, tối 28 vào 18h → 28 = Ca đêm (Dài), chắc', () => {
+  const tv = nhom(16, [...NGAY_26, ...CA1_27, '27 21:45', '28 06:05', '28 17:55', '29 06:00']);
+  const kq = suy(tv, [moc('26', 'LONG_DAY')], '27', '28', '29 07:00');
+  assertEqual(dsCa(kq), 'SHORT_1+SHORT_3,LONG_NIGHT');
+  assert(kq.every(k => k.chacChan), 'cả 2 ngày phải chắc');
+});
+
+test('27 đã xác nhận Ca 1 + Ca 3 → làm mốc cho 28 (Ca 3 hết 6h nên 28 không thể vào ca 6h)', () => {
+  const tv = nhom(16, [...CA1_27, '27 21:45', '28 06:05', '28 17:55', '29 06:00']);
+  const kq = suy(tv, [moc('26', 'LONG_DAY'), moc('27', 'SHORT_1+SHORT_3')], '27', '28', '29 07:00');
+  assertEqual(kq[0].nguon, 'xac_nhan');
+  assertEqual(kq[1].ca, 'LONG_NIGHT');
+  assert(kq[1].chacChan);
+});
+
+test('Chỉ 6/16 người quay lại làm Ca 3 → kíp vẫn Ca 1 (chưa quá nửa); 6 người đó lệch, xem từng người', () => {
+  const chinh = nhom(10, [...NGAY_26, ...CA1_27]);
+  const them = nhom(6, [...NGAY_26, ...CA1_27, '27 21:45', '28 06:05'], 'them');
+  const kq = suy([...chinh, ...them], [moc('26', 'LONG_DAY')], '27', '27', '28 07:00');
+  assertEqual(kq[0].ca, 'SHORT_1');
+  assertEqual(kq[0].soLech, 6);
+});
+
+test('10/16 người làm đủ 2 ca (6 người chỉ Ca 1) → kíp Ca 1 + Ca 3', () => {
+  const du = nhom(10, [...NGAY_26, ...CA1_27, '27 21:45', '28 06:05']);
+  const mot = nhom(6, [...NGAY_26, ...CA1_27], 'mot');
+  const kq = suy([...du, ...mot], [moc('26', 'LONG_DAY')], '27', '27', '28 07:00');
+  assertEqual(kq[0].ca, 'SHORT_1+SHORT_3');
+});
+
+test('Ngày Ca 1 bình thường, qua trưa hôm sau → vẫn Ca 1 (không tự thành 2 ca)', () => {
+  const kq = suy(nhom(8, [...NGAY_26, ...CA1_27]), [moc('26', 'LONG_DAY')], '27', '27', '28 13:00');
+  assertEqual(kq[0].ca, 'SHORT_1');
+  assert(kq[0].chacChan);
+});
+
+test('Kíp kia cùng ngày: 3 đêm Ca đêm rồi 27 làm Ca 2 → Ca 2, chắc (không có cặp 2 ca nào sau Ca đêm)', () => {
+  const kq = suy(nhom(17, ['26 17:55', '27 05:55', '27 13:50', '27 22:05']), [moc('26', 'LONG_NIGHT')], '27', '27', '28 07:00');
+  assertEqual(kq[0].ca, 'SHORT_2');
+  assert(kq[0].chacChan);
+});
+
+test('Ngày 2 ca → xếp từng người theo lịch: 2 phiên đã chốt cùng ngày 27 (Ca 1 + Ca 3 = 2 công)', () => {
+  const [nv] = nhom(1, [...CA1_27, '27 21:45', '28 06:05']);
+  const ps = xepCaMotNguoi(nv.luot, CA_6, { bayGio: t('28 07:00'), caDuKien: n => (n === '2026-12-27' ? 'SHORT_1+SHORT_3' : null) });
+  assertEqual(ps.length, 2, 'số phiên');
+  assertEqual(ps.map(p => `${p.ngay}|${p.trangThai}|${p.ca?.code}`).join(','),
+    '2026-12-27|da_chot|SHORT_1,2026-12-27|da_chot|SHORT_3');
+  assertEqual(ps[0].cong + ps[1].cong, 2);
 });
 
 // ─── Chạy ────────────────────────────────────────────────────────────────────

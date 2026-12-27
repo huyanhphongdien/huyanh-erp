@@ -1,15 +1,20 @@
 // ============================================================================
 // CA KÍP THEO NGÀY — hệ thống SUY ca của kíp, người được cấp quyền XÁC NHẬN (owner chốt 25/12/2026)
-// File: src/services/caKipService.ts · DB: docs/migrations/hr_ca_kip_p1_xac_nhan_ca.sql
+// File: src/services/caKipService.ts · DB: docs/migrations/hr_ca_kip_p1_xac_nhan_ca.sql + hr_ca_kip_p2_hai_ca_mot_ngay.sql
 // ============================================================================
 // Bộ phận chấm bằng máy chấm công khuôn mặt KHÔNG phân ca trước: cả kíp đổi ca cùng lúc, không theo quy luật cố
 // định. Bộ nạp máy chấm công (máy tính nhà máy, src/lib/suyCaKip.ts) ghi GỢI Ý ca của từng kíp mỗi ngày; người được
 // cấp quyền XÁC NHẬN lại trong ngày hoặc hôm sau theo ca kíp báo. Ca đã xác nhận là mốc cho lần suy sau và được bộ nạp
 // áp vào bảng công ở lần nạp kế tiếp (DB không tự sửa dòng công — một nguồn luật xếp ca là lớp xepCaMayChamCong).
 // Quyền (xem + xác nhận) do DB quyết: fn_ca_kip_duoc_xac_nhan (minhld + bảng shift_confirmers). Không chép luật ở client.
+// Ngày làm 2 ca (p2, owner báo 27/12/2026 — ngày đổi kíp: Ca 1 sáng, tối quay lại Ca 3): ca sớm ở *_shift_id, ca sau ở
+// *_shift2_id. Luật cặp đọc từ src/lib/suyCaKip.ts (chuanHoaCaKip) — cùng luật với bộ suy và fn_ca_kip_xac_nhan.
 // ============================================================================
 
 import { supabase } from '../lib/supabase'
+import { NOI_CA } from '../lib/xepCaMayChamCong'
+import type { CaMau } from '../lib/xepCaMayChamCong'
+import { chuanHoaCaKip } from '../lib/suyCaKip'
 import { dichLoiHeThong } from '../utils/dichLoiHeThong'
 
 export interface CaCuaBoPhan {
@@ -51,6 +56,8 @@ export interface NgayKip {
   team_id: string
   work_date: string
   suggested_shift_id: string | null
+  /** ca thứ 2 của ngày làm 2 ca (vắng khi DB chưa áp p2) */
+  suggested_shift2_id?: string | null
   suggested_off: boolean
   /** true = chắc · false = chưa chắc · null = chưa rõ / chưa có */
   suggested_sure: boolean | null
@@ -58,6 +65,7 @@ export interface NgayKip {
   suggested_detail: ChiTietGoiY | null
   suggested_at: string | null
   confirmed_shift_id: string | null
+  confirmed_shift2_id?: string | null
   confirmed_off: boolean
   confirmed_by_name: string | null
   confirmed_at: string | null
@@ -98,6 +106,8 @@ export interface NhatKyCaKip {
   suggested_off: boolean | null
   by_name: string | null
   at: string
+  shift2_id?: string | null
+  suggested_shift2_id?: string | null
 }
 
 // ── Trạng thái một ô kíp × ngày (nhãn + màu một nguồn, render qua EnumTag) ─────
@@ -144,6 +154,30 @@ export function tenCa(shiftId: string | null | undefined, nghi: boolean | null |
   return ca.find(c => c.id === shiftId)?.name ?? 'Ca không còn trong danh sách'
 }
 
+/** Nhãn ca của kíp một ngày: một ca · hai ca ("Ca 1 (Ngắn) + Ca 3 (Ngắn)") · "Nghỉ" · '—' */
+export function tenCaNgay(
+  shiftId: string | null | undefined, shift2Id: string | null | undefined, nghi: boolean | null | undefined, ca: CaCuaBoPhan[],
+): string {
+  if (nghi || !shiftId || !shift2Id) return tenCa(shiftId, nghi, ca)
+  return `${tenCa(shiftId, false, ca)} + ${tenCa(shift2Id, false, ca)}`
+}
+
+const caMauCua = (c: CaCuaBoPhan): CaMau => ({
+  code: c.code, ten: c.name, batDau: c.start_time, ketThuc: c.end_time, quaDem: !!c.crosses_midnight,
+  cong: Number(c.work_units ?? 1), nghiPhut: 60, gioChuan: 8, treChoPhepPhut: 15, veSomChoPhepPhut: 15,
+})
+
+/**
+ * Hai ca có làm được trong CÙNG MỘT NGÀY của kíp không (thứ tự chọn tuỳ ý): ca sớm không qua đêm, ca sau vào sau giờ hết
+ * ca sớm ít nhất 4 giờ — vd Ca 1 + Ca 3. Ca 1 + Ca 2 liền nhau không phải ngày 2 ca (đó là phiên dài, xem từng người).
+ */
+export function haiCaHopLe(id1: string, id2: string, ca: CaCuaBoPhan[]): boolean {
+  const a = ca.find(c => c.id === id1)
+  const b = ca.find(c => c.id === id2)
+  if (!a || !b || a.id === b.id) return false
+  return chuanHoaCaKip(`${a.code}${NOI_CA}${b.code}`, ca.map(caMauCua)) != null
+}
+
 /** Thành viên của kíp vào một ngày (theo hiệu lực) */
 export function thanhVienNgay(tv: ThanhVienKipCa[], teamId: string, ngay: string): ThanhVienKipCa[] {
   return tv.filter(t => t.team_id === teamId && t.tu <= ngay && (!t.den || t.den >= ngay))
@@ -158,6 +192,8 @@ const LOI_CA_KIP: Record<string, string> = {
   CA_KIP_CA_KHONG_THUOC_BO_PHAN: 'Ca này không có trong danh sách ca của bộ phận.',
   CA_KIP_KHOANG_NGAY: 'Khoảng ngày không hợp lệ (tối đa 2 tháng).',
   CA_KIP_KHONG_CO_BO_PHAN: 'Không tìm thấy bộ phận.',
+  CA_KIP_HAI_CA_TRUNG: 'Ca thứ 2 phải khác ca thứ nhất.',
+  CA_KIP_HAI_CA_CHONG_GIO: 'Hai ca này không làm được trong cùng một ngày: ca sau phải vào sau khi ca trước hết ít nhất 4 giờ (vd Ca 1 + Ca 3).',
 }
 
 export function dichLoiCaKip(e: unknown, fallback = 'Thao tác thất bại'): string {
@@ -191,13 +227,17 @@ export const caKipService = {
     }
   },
 
-  async xacNhan(p: { teamId: string; ngay: string; shiftId: string | null; nghi: boolean; ghiChu?: string }): Promise<void> {
+  /** shift2Id = ca thứ 2 của ngày làm 2 ca (tuỳ chọn) — chỉ gửi khi có, để xác nhận một ca vẫn chạy trên DB chưa áp p2 */
+  async xacNhan(p: {
+    teamId: string; ngay: string; shiftId: string | null; shift2Id?: string | null; nghi: boolean; ghiChu?: string
+  }): Promise<void> {
     const { error } = await supabase.rpc('fn_ca_kip_xac_nhan', {
       p_team_id: p.teamId,
       p_ngay: p.ngay,
       p_shift_id: p.nghi ? null : p.shiftId,
       p_nghi: p.nghi,
       p_ghi_chu: p.ghiChu?.trim() || null,
+      ...(!p.nghi && p.shift2Id ? { p_shift2_id: p.shift2Id } : {}),
     })
     if (error) throw error
   },

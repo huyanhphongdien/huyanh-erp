@@ -6,6 +6,8 @@
 // ý), người được cấp quyền XÁC NHẬN lại trong ngày hoặc hôm sau theo ca kíp báo. Ca đã xác nhận = mốc cho lần suy sau
 // và là ca bộ nạp dùng để chốt công của cả kíp ở lần nạp kế tiếp. Quyền xem + xác nhận do DB quyết (useCaKipMe).
 // Dữ liệu + nhãn trạng thái: src/services/caKipService.ts (một nguồn).
+// Ngày làm 2 ca (ngày đổi kíp, vd Ca 1 sáng + tối Ca 3): hệ thống tự suy được khi quá nửa kíp làm đủ 2 ca; người xác nhận
+// chọn thêm "Ca thứ 2 trong ngày". Mỗi phiên khớp ca nào thì chốt theo ca đó → bảng công ra "2ca".
 // ============================================================================
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -19,8 +21,8 @@ import EnumTag from '../../components/common/EnumTag'
 import { useCaKipMe } from '../../hooks/useCaKipMe'
 import { CHAM_MAY_BAT_DAU } from '../../services/monthlyTimesheetService'
 import {
-  caKipService, CA_KIP_TRANG_THAI_COLORS, CA_KIP_TRANG_THAI_LABELS, coGoiY, daXacNhan, dichLoiCaKip, tenCa,
-  thanhVienNgay, trangThaiNgayKip,
+  caKipService, CA_KIP_TRANG_THAI_COLORS, CA_KIP_TRANG_THAI_LABELS, coGoiY, daXacNhan, dichLoiCaKip, haiCaHopLe, tenCa,
+  tenCaNgay, thanhVienNgay, trangThaiNgayKip,
 } from '../../services/caKipService'
 import type { BangCaKip, KipCa, NgayKip, PhienCong, TrangThaiNgayKip } from '../../services/caKipService'
 import { addDaysStr, eachDayStr, todayVN } from '../../utils/dateVN'
@@ -291,7 +293,9 @@ export default function CrewShiftConfirmPage() {
 function OKipNut({ o, ca, active, onClick }: { o: OKip; ca: BangCaKip['ca']; active: boolean; onClick: () => void }) {
   const n = o.n
   const xn = daXacNhan(n)
-  const nhan = xn ? tenCa(n!.confirmed_shift_id, n!.confirmed_off, ca) : coGoiY(n) ? tenCa(n!.suggested_shift_id, n!.suggested_off, ca) : '—'
+  const nhan = xn
+    ? tenCaNgay(n!.confirmed_shift_id, n!.confirmed_shift2_id, n!.confirmed_off, ca)
+    : coGoiY(n) ? tenCaNgay(n!.suggested_shift_id, n!.suggested_shift2_id, n!.suggested_off, ca) : '—'
   const phu = xn
     ? `bởi ${n!.confirmed_by_name ?? '—'}`
     : coGoiY(n)
@@ -333,6 +337,7 @@ function ChiTietOKip({ o, bang, homNay }: { o: OKip; bang: BangCaKip; homNay: st
   const xn = daXacNhan(n)
   const goiY = coGoiY(n)
   const [caChon, setCaChon] = useState<string | undefined>(undefined)
+  const [ca2Chon, setCa2Chon] = useState<string | undefined>(undefined)
   const [ghiChu, setGhiChu] = useState('')
 
   const nhatKyQ = useQuery({
@@ -350,6 +355,7 @@ function ChiTietOKip({ o, bang, homNay }: { o: OKip; bang: BangCaKip; homNay: st
     onSuccess: () => {
       message.success(`Đã xác nhận ca của ${o.kip.name} ngày ${fmtDate(o.ngay)}`)
       setCaChon(undefined)
+      setCa2Chon(undefined)
       setGhiChu('')
       lamMoi()
     },
@@ -363,17 +369,31 @@ function ChiTietOKip({ o, bang, homNay }: { o: OKip; bang: BangCaKip; homNay: st
   const dangGui = xacNhanM.isPending || boM.isPending
 
   const xacNhanGoiY = () => xacNhanM.mutate({
-    teamId: o.kip.id, ngay: o.ngay, shiftId: n?.suggested_shift_id ?? null, nghi: !!n?.suggested_off, ghiChu,
+    teamId: o.kip.id, ngay: o.ngay, shiftId: n?.suggested_shift_id ?? null, shift2Id: n?.suggested_shift2_id ?? null,
+    nghi: !!n?.suggested_off, ghiChu,
   })
   const xacNhanCaChon = () => {
     if (!caChon) return
-    xacNhanM.mutate({ teamId: o.kip.id, ngay: o.ngay, shiftId: caChon === NGHI ? null : caChon, nghi: caChon === NGHI, ghiChu })
+    const nghi = caChon === NGHI
+    xacNhanM.mutate({
+      teamId: o.kip.id, ngay: o.ngay, shiftId: nghi ? null : caChon, shift2Id: nghi ? null : ca2Chon ?? null, nghi, ghiChu,
+    })
+  }
+  const doiCaChon = (v: string | undefined) => {
+    setCaChon(v)
+    // ca thứ 2 không còn ghép được với ca vừa đổi → bỏ
+    if (ca2Chon && (!v || v === NGHI || !haiCaHopLe(v, ca2Chon, bang.ca))) setCa2Chon(undefined)
   }
 
+  const nhanCa = (c: BangCaKip['ca'][number]) => `${c.name} · ${c.start_time.slice(0, 5)}–${c.end_time.slice(0, 5)}`
   const luaChonCa = [
-    ...bang.ca.map(c => ({ value: c.id, label: `${c.name} · ${c.start_time.slice(0, 5)}–${c.end_time.slice(0, 5)}` })),
+    ...bang.ca.map(c => ({ value: c.id, label: nhanCa(c) })),
     { value: NGHI, label: 'Nghỉ (cả kíp không làm)' },
   ]
+  // Ca thứ 2 trong ngày: chỉ những ca ghép được với ca đã chọn (cách ≥ 4 giờ, vd Ca 1 + Ca 3)
+  const luaChonCa2 = caChon && caChon !== NGHI
+    ? bang.ca.filter(c => haiCaHopLe(caChon, c.id, bang.ca)).map(c => ({ value: c.id, label: nhanCa(c) }))
+    : []
 
   // Thành viên + dòng công ngày này
   const thanhVien = useMemo(() => {
@@ -411,7 +431,7 @@ function ChiTietOKip({ o, bang, homNay }: { o: OKip; bang: BangCaKip; homNay: st
           <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Hệ thống suy</div>
           {goiY ? (
             <div className="mt-1 text-base font-semibold text-gray-900">
-              {tenCa(n!.suggested_shift_id, n!.suggested_off, bang.ca)}
+              {tenCaNgay(n!.suggested_shift_id, n!.suggested_shift2_id, n!.suggested_off, bang.ca)}
               <span className={`ml-2 text-xs font-medium px-2 py-0.5 rounded-full ${n!.suggested_sure ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
                 {n!.suggested_sure ? 'chắc' : 'chưa chắc'}
               </span>
@@ -453,7 +473,7 @@ function ChiTietOKip({ o, bang, homNay }: { o: OKip; bang: BangCaKip; homNay: st
           {xn ? (
             <div className="mt-1">
               <div className="text-base font-semibold text-emerald-800 flex items-center gap-1.5">
-                <CircleCheck size={16} /> {tenCa(n!.confirmed_shift_id, n!.confirmed_off, bang.ca)}
+                <CircleCheck size={16} /> {tenCaNgay(n!.confirmed_shift_id, n!.confirmed_shift2_id, n!.confirmed_off, bang.ca)}
               </div>
               <div className="text-sm text-gray-600 mt-0.5">
                 {n!.confirmed_by_name ?? '—'} xác nhận lúc {fmtDateTime(n!.confirmed_at)}
@@ -474,19 +494,30 @@ function ChiTietOKip({ o, bang, homNay }: { o: OKip; bang: BangCaKip; homNay: st
                   disabled={dangGui}
                   className="w-full sm:w-auto px-3 py-2 rounded-lg text-sm font-medium bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-60 min-h-[40px]"
                 >
-                  Xác nhận đúng: {tenCa(n!.suggested_shift_id, n!.suggested_off, bang.ca)}
+                  Xác nhận đúng: {tenCaNgay(n!.suggested_shift_id, n!.suggested_shift2_id, n!.suggested_off, bang.ca)}
                 </button>
               )}
-              <div className="flex flex-col sm:flex-row gap-2">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
                 <Select
                   value={caChon}
-                  onChange={setCaChon}
+                  onChange={doiCaChon}
                   options={luaChonCa}
                   placeholder={xn ? 'Đổi sang ca khác…' : goiY ? 'Hoặc chọn ca khác…' : 'Chọn ca của kíp…'}
                   allowClear
                   className="sm:min-w-[260px]"
                   aria-label="Chọn ca của kíp"
                 />
+                {luaChonCa2.length > 0 && (
+                  <Select
+                    value={ca2Chon}
+                    onChange={setCa2Chon}
+                    options={luaChonCa2}
+                    placeholder="+ Ca thứ 2 trong ngày (nếu kíp làm 2 ca)"
+                    allowClear
+                    className="sm:min-w-[260px]"
+                    aria-label="Ca thứ 2 trong ngày"
+                  />
+                )}
                 <button
                   onClick={xacNhanCaChon}
                   disabled={!caChon || dangGui}
@@ -604,12 +635,13 @@ function ChiTietOKip({ o, bang, homNay }: { o: OKip; bang: BangCaKip; homNay: st
                 <span className="text-gray-500 tabular-nums">{fmtDateTime(l.at)}</span>{' · '}
                 <b>{l.by_name ?? '—'}</b>{' '}
                 {l.action === 'xac_nhan'
-                  ? <>xác nhận <b>{tenCa(l.shift_id, l.is_off, bang.ca)}</b></>
-                  : <>bỏ xác nhận ({tenCa(l.shift_id, l.is_off, bang.ca)})</>}
+                  ? <>xác nhận <b>{tenCaNgay(l.shift_id, l.shift2_id, l.is_off, bang.ca)}</b></>
+                  : <>bỏ xác nhận ({tenCaNgay(l.shift_id, l.shift2_id, l.is_off, bang.ca)})</>}
                 {l.action === 'xac_nhan' && (l.suggested_shift_id || l.suggested_off) && (
-                  (l.suggested_shift_id === l.shift_id && !!l.suggested_off === !!l.is_off)
+                  (l.suggested_shift_id === l.shift_id && (l.suggested_shift2_id ?? null) === (l.shift2_id ?? null)
+                    && !!l.suggested_off === !!l.is_off)
                     ? <span className="text-gray-500"> — đúng gợi ý</span>
-                    : <span className="text-amber-700"> — khác gợi ý ({tenCa(l.suggested_shift_id, l.suggested_off, bang.ca)})</span>
+                    : <span className="text-amber-700"> — khác gợi ý ({tenCaNgay(l.suggested_shift_id, l.suggested_shift2_id, l.suggested_off, bang.ca)})</span>
                 )}
                 {l.note && <span className="text-gray-500"> · {l.note}</span>}
               </li>

@@ -33,6 +33,9 @@
 //  - Dãy "05:50 rồi 18:02" của người làm ca ngày giống hệt "ra ca đêm 05:50, vào ca đêm 18:02" — chỉ lịch kíp
 //    phân biệt được. Vì vậy lịch kíp là NGUỒN SỰ THẬT về vào/ra: hai kíp đổi ca thì phải sửa lịch ngay hôm đó,
 //    lịch sai thì giờ bị đọc đảo.
+//  - Một ngày kíp có thể làm HAI ca cách nhau ≥ 4 giờ (ngày đổi kíp, owner báo 27/12/2026: kíp làm Ca 1 rồi tối quay
+//    lại Ca 3). Lịch ghi mã ghép 'SHORT_1+SHORT_3' (tachCaKip) — mỗi phiên khớp ca nào trong ngày thì theo ca đó,
+//    mỗi ca thành một dòng công riêng cùng ngày → bảng công hiện "2ca".
 //
 // Khác app một chỗ (cố ý): "về sớm" = ra trước giờ hết ca. App tính theo "thiếu giờ làm" nên người vào trễ
 // mà ra đúng giờ bị tính cả trễ lẫn về sớm.
@@ -112,9 +115,17 @@ export interface PhienLam {
 /** Phiên ca trưởng / HCNS đã xác nhận (hoặc sửa tay): giữ nguyên, không ghép lại. */
 export interface PhienCoDinh { vao: number; ra: number | null }
 
+/** Nối mã các ca của MỘT ngày trong lịch kíp: 'SHORT_1+SHORT_3' = ngày làm 2 ca (ca sớm trước). */
+export const NOI_CA = '+'
+
+/** Mã ca của kíp một ngày → danh sách mã ca ('SHORT_1+SHORT_3' → ['SHORT_1', 'SHORT_3']; null → []). */
+export function tachCaKip(ma: string | null | undefined): string[] {
+  return ma ? ma.split(NOI_CA).filter(Boolean) : []
+}
+
 export interface TuyChonXepCa {
   bayGio: number                                          // epoch ms — để biết phiên mở còn "đang làm" không
-  caDuKien?: (ngay: string) => string | null | undefined  // lịch kíp: mã ca dự kiến của người này ngày đó
+  caDuKien?: (ngay: string) => string | null | undefined  // lịch kíp: mã ca dự kiến của người này ngày đó (có thể ghép 2 ca)
   phienCoDinh?: PhienCoDinh[]
   luat?: Partial<LuatXepCa>
 }
@@ -237,11 +248,15 @@ function ghepPhien(cum: Cum[], L: LuatXepCa, raThieuVao: (c: Cum) => CaLich | nu
 
 // ── Lịch kíp ─────────────────────────────────────────────────────────────────
 
-function caTheoLich(ngay: string, caMau: CaMau[], tc: TuyChonXepCa): CaLich | null {
-  const ma = tc.caDuKien?.(ngay)
-  const ca = ma ? caMau.find(c => c.code === ma) : undefined
-  if (!ca) return null
-  return { ca, ngay, batDau: mocVN(ngay, ca.batDau), ketThuc: mocVN(ca.quaDem ? congNgay(ngay, 1) : ngay, ca.ketThuc) }
+/** Các ca theo lịch kíp của một ngày (0, 1 hoặc 2 ca). */
+function cacCaTheoLich(ngay: string, caMau: CaMau[], tc: TuyChonXepCa): CaLich[] {
+  const kq: CaLich[] = []
+  for (const ma of tachCaKip(tc.caDuKien?.(ngay))) {
+    const ca = caMau.find(c => c.code === ma)
+    if (!ca) continue
+    kq.push({ ca, ngay, batDau: mocVN(ngay, ca.batDau), ketThuc: mocVN(ca.quaDem ? congNgay(ngay, 1) : ngay, ca.ketThuc) })
+  }
+  return kq
 }
 
 /**
@@ -253,17 +268,18 @@ function timRaThieuVao(c: Cum, caMau: CaMau[], L: LuatXepCa, tc: TuyChonXepCa): 
   const n0 = ngayVN(c.dau)
   let khop: CaLich | null = null
   for (const d of [-1, 0]) {
-    const x = caTheoLich(congNgay(n0, d), caMau, tc)
-    if (!x) continue
-    const lechRa = phutGiua(x.ketThuc, c.cuoi)
-    if (lechRa >= -L.raTruocHetCaPhut && lechRa <= L.raSauHetCaPhut) { khop = x; break }
+    for (const x of cacCaTheoLich(congNgay(n0, d), caMau, tc)) {
+      const lechRa = phutGiua(x.ketThuc, c.cuoi)
+      if (lechRa >= -L.raTruocHetCaPhut && lechRa <= L.raSauHetCaPhut) { khop = x; break }
+    }
+    if (khop) break
   }
   if (!khop) return null
   for (const d of [-1, 0, 1]) {
-    const x = caTheoLich(congNgay(n0, d), caMau, tc)
-    if (!x) continue
-    const lechVao = phutGiua(x.batDau, c.dau)
-    if (lechVao >= -L.vaoSomToiDaPhut && lechVao <= L.vaoTreToiDaPhut) return null // khớp giờ vào ca → là lượt vào
+    for (const x of cacCaTheoLich(congNgay(n0, d), caMau, tc)) {
+      const lechVao = phutGiua(x.batDau, c.dau)
+      if (lechVao >= -L.vaoSomToiDaPhut && lechVao <= L.vaoTreToiDaPhut) return null // khớp giờ vào ca → là lượt vào
+    }
   }
   return khop
 }
@@ -408,18 +424,21 @@ function xepMotPhien(pt0: PhienTho, caMau: CaMau[], L: LuatXepCa, tc: TuyChonXep
     return choXacNhan(`${vaoRa} — giờ vào không gần giờ bắt đầu ca nào.`, ['vao_ngoai_gio_ca'])
   }
 
-  // Lịch kíp (nếu có): ca dự kiến trùng một ca ứng viên → theo lịch; có lịch mà không khớp → lệch lịch
+  // Lịch kíp (nếu có): ca dự kiến trùng một ca ứng viên → theo lịch; có lịch mà không khớp → lệch lịch.
+  // Ngày 2 ca: phiên khớp ca nào trong hai ca của ngày thì theo ca đó (hai ca cách nhau ≥ 4 giờ nên không lẫn).
   let uvLich: UngVien | null = null
   let maLichLech: string | null = null
   if (tc.caDuKien) {
     for (const u of don) {
-      const ma = tc.caDuKien(u.ngay)
-      if (ma == null) continue
-      if (ma === u.ca[0].code) { uvLich = u; break }
-      maLichLech = maLichLech ?? ma
+      const ds = tachCaKip(tc.caDuKien(u.ngay))
+      if (!ds.length) continue
+      if (ds.includes(u.ca[0].code)) { uvLich = u; break }
+      maLichLech = maLichLech ?? ds.join(NOI_CA)
     }
   }
-  const tenLichLech = maLichLech ? (caMau.find(c => c.code === maLichLech)?.ten ?? maLichLech) : ''
+  const tenLichLech = maLichLech
+    ? tachCaKip(maLichLech).map(m => caMau.find(c => c.code === m)?.ten ?? m).join(' + ')
+    : ''
   const ghiLech = maLichLech && !uvLich ? ` Lịch kíp ghi ${tenLichLech} — không khớp giờ quẹt.` : ''
   const canhBaoLech: CanhBao[] = maLichLech && !uvLich ? ['lech_lich_kip'] : []
 

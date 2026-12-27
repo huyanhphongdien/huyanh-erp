@@ -356,6 +356,52 @@ test('Ngày đổi kíp: lượt khớp cả giờ ra ca đêm hôm trước l�
   assertEqual(p.trangThai, 'da_chot');
 });
 
+// ─── Lịch kíp ngày 2 ca (mã ghép 'SHORT_1+SHORT_3') ─────────────────────────
+// Ngày đổi kíp 27/12/2026: kíp làm Ca 1 (06–14) rồi tối quay lại Ca 3 (22–06 sáng 28).
+const LICH_2CA = { caDuKien: (n: string) => (n === '2026-12-27' ? 'SHORT_1+SHORT_3' : null) };
+const LICH_CHI_CA1 = { caDuKien: (n: string) => (n === '2026-12-27' ? 'SHORT_1' : null) };
+
+test('Lịch 2 ca: 05:45–14:05 và 21:45–06:05 → 2 phiên đã chốt theo lịch, cùng ngày 27, mỗi phiên 1 công', () => {
+  const ps = xep(['27 05:45', '27 14:05', '27 21:45', '28 06:05'], '28 07:00', LICH_2CA);
+  assertEqual(ps.length, 2, 'số phiên');
+  assertEqual(ps.map(p => `${p.ngay}|${p.trangThai}|${p.ca?.code}|${p.cong}`).join(','),
+    '2026-12-27|da_chot|SHORT_1|1,2026-12-27|da_chot|SHORT_3|1');
+  assert(ps.every(p => p.canhBao.includes('theo_lich_kip')), 'cả hai theo lịch kíp');
+  assert(!ps[1].canhBao.includes('doi_kip'), 'theo lịch thì không cần cảnh báo đổi kíp');
+});
+
+test('Lịch 2 ca, 23h đang làm Ca 3 → phiên tối đang làm, không lệch lịch', () => {
+  const ps = xep(['27 05:45', '27 14:05', '27 21:45'], '27 23:00', LICH_2CA);
+  assertEqual(ps.length, 2, 'số phiên');
+  assertEqual(ps[1].trangThai, 'dang_lam');
+  assert(!ps[1].canhBao.includes('lech_lich_kip'), ps[1].lyDo);
+});
+
+test('Lịch chỉ ghi Ca 1 mà tối quay lại 21:45–06:05 → phiên tối lệch lịch kíp, chờ xác nhận (0 công)', () => {
+  const ps = xep(['27 05:45', '27 14:05', '27 21:45', '28 06:05'], '28 07:00', LICH_CHI_CA1);
+  assertEqual(ps.length, 2, 'số phiên');
+  assertEqual(ps[0].ca?.code, 'SHORT_1');
+  assertEqual(ps[1].trangThai, 'cho_xac_nhan');
+  assertEqual(ps[1].cong, 0);
+  assert(ps[1].canhBao.includes('lech_lich_kip'));
+});
+
+test('Lịch 2 ca, quên quẹt vào Ca 3: 06:05 sáng 28 là RA thiếu vào của Ca 3 ngày 27 (chờ xác nhận)', () => {
+  const ps = xep(['27 05:45', '27 14:05', '28 06:05'], '28 07:00', LICH_2CA);
+  assertEqual(ps.length, 2, 'số phiên');
+  assertEqual(ps[0].ca?.code, 'SHORT_1');
+  assertEqual(ps[1].vao, null);
+  assertEqual(ps[1].ngay, '2026-12-27');
+  assertEqual(ps[1].trangThai, 'cho_xac_nhan');
+  assertEqual(ps[1].phuongAn[0].ca[0].code, 'SHORT_3');
+});
+
+test('Lịch 2 ca mà người này chỉ làm Ca 1 → 1 phiên Ca 1, không phát sinh phiên/cảnh báo Ca 3', () => {
+  const p = mot(xep(['27 05:45', '27 14:05'], '28 09:00', LICH_2CA));
+  assertEqual(p.trangThai, 'da_chot');
+  assertEqual(p.ca?.code, 'SHORT_1');
+});
+
 // ─── Phiên ca trưởng đã xác nhận ─────────────────────────────────────────────
 test('Phiên đã xác nhận là vách ngăn: 18:00 không bị ghép nhầm làm lượt ra', () => {
   const luot = ['25 05:50', '25 07:30', '25 18:00', '26 06:00'];

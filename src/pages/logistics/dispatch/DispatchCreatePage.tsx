@@ -5,7 +5,7 @@
 // 1 dòng = 1 container (seal riêng). 1 xe chở nhiều container.
 // ============================================================================
 
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   Card, Form, Select, Input, AutoComplete, DatePicker, Button, Space, Typography, Row, Col,
@@ -245,14 +245,27 @@ export default function DispatchCreatePage() {
   }
 
   // ---- SO picker ----
-  const openSoPicker = useCallback(async () => {
+  // Từ khoá truyền THẲNG vào hàm tải. Bản cũ gọi openSoPicker() ngay sau setSoSearch(val) → closure còn giữ từ khoá CŨ,
+  // lần tìm đầu luôn ra 50 đơn mới nhất (27/12/2026: gõ "0097" không thấy HA20260097 — có 84 đơn mới hơn nó).
+  const soReqRef = useRef(0)
+  const loadSoOptions = useCallback(async (term: string) => {
+    const req = ++soReqRef.current
+    setSoLoading(true)
+    try {
+      const rows = await dispatchService.listSalesOrderOptions(term.trim() || undefined)
+      if (req === soReqRef.current) setSoOptions(rows)   // lần tìm cũ về muộn thì bỏ, không đè kết quả mới
+    } catch (e: any) {
+      if (req === soReqRef.current) message.error(dichLoiHeThong(e, 'Lỗi tải đơn hàng'))
+    } finally {
+      if (req === soReqRef.current) setSoLoading(false)
+    }
+  }, [])
+
+  const openSoPicker = useCallback(() => {
     setSoModalOpen(true)
     setPickerSo(null)   // mở ở bước 1 (danh sách đơn)
-    setSoLoading(true)
-    try { setSoOptions(await dispatchService.listSalesOrderOptions(soSearch || undefined)) }
-    catch (e: any) { message.error(dichLoiHeThong(e, 'Lỗi tải đơn hàng')) }
-    setSoLoading(false)
-  }, [soSearch])
+    loadSoOptions(soSearch)
+  }, [soSearch, loadSoOptions])
 
   // Đồng bộ header theo danh sách đơn đang gắn. NHIỀU khách/cảng/HĐ → GỘP (distinct)
   // để chứng từ không sót khách thứ 2. sales_order_id giữ đơn đầu làm tham chiếu chính.
@@ -777,7 +790,8 @@ export default function DispatchCreatePage() {
         {!pickerSo ? (
           <>
             <Input.Search placeholder="Tìm mã đơn / số HĐ / loại hàng" allowClear style={{ marginBottom: 12 }}
-              onSearch={(val) => { setSoSearch(val); openSoPicker() }} />
+              value={soSearch} onChange={(e) => setSoSearch(e.target.value)}
+              onSearch={(val) => { setSoSearch(val); loadSoOptions(val) }} />
             <LimitNotice shown={soOptions.length} limit={SALES_ORDER_OPTION_LIMIT} what="đơn" />
             <Table rowKey="id" size="small" loading={soLoading} dataSource={soOptions} pagination={{ pageSize: 8 }}
               columns={[

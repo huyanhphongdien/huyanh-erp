@@ -63,6 +63,8 @@ const REFERENCE_LABELS: Record<string, string> = {
   stock_out: 'Phiếu xuất TP',
   stock_in_raw: 'Nhập NVL',
   purchase_order: 'Đơn mua hàng',
+  // App cân gắn phiếu ↔ lệnh (XUẤT, Nhận mủ, CỔNG, NHẬP xe công ty) — trước đây hiện chữ thô "dispatch_order".
+  dispatch_order: 'Lệnh điều động',
   none: 'Không liên kết',
 }
 
@@ -143,6 +145,7 @@ export default function WeighbridgeDetailPage({ id: propId }: WeighbridgeDetailP
       stock_out: `/wms/stock-out/${ticket.reference_id}`,
       stock_in_raw: `/purchasing/receivings/${ticket.reference_id}`,
       purchase_order: `/purchasing/orders/${ticket.reference_id}`,
+      dispatch_order: `/logistics/dispatch/${ticket.reference_id}`,
     }
     const route = routes[ticket.reference_type]
     if (route) navigate(route)

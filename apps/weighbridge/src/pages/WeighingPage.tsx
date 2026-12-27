@@ -25,6 +25,10 @@ import type { ActiveDealForStockIn } from '@erp/services/b2b/dealWmsService'
 import { salesOrderService } from '@erp/services/sales/salesOrderService'
 import type { SalesOrderContainer } from '@erp/services/sales/salesTypes'
 import { dispatchService, type DispatchOrder, type DispatchLine } from '@erp/services/logistics/dispatchService'
+import {
+  dispatchAllowedFor, dispatchOptionGroups, filterDispatchOption, renderDispatchOption,
+  dispatchMainLabel, dispatchSubLabel, autoMatchDispatch, normPlate, DispatchPickHint,
+} from '../dispatchPick'
 import type { WeighbridgeTicket } from '@erp/services/wms/wms.types'
 import {
   calculateWeights, saveRubberFields, saveCalculatedValues, getRubberSuppliers,
@@ -110,6 +114,14 @@ export default function WeighingPage() {
   // 1 lệnh = 1 xe = TẤT CẢ container của lệnh → chọn lệnh là tự áp cho cả xe (không chọn từng cont).
   const [dispatchLines, setDispatchLines] = useState<DispatchLine[]>([])
   const [loadingDispatch, setLoadingDispatch] = useState(false)
+  // Ô chọn lệnh hiện ở loại phiếu nào (luật lọc lệnh ở dispatchPick.tsx): XUẤT ở NM xuất khẩu (PĐ),
+  // Nhận mủ NM khác / Cân mủ đi lấy ở mọi trạm, CỔNG + NHẬP ở PĐ — bảo vệ PĐ cân xe công ty bằng cả 4 loại.
+  const dispatchPickShown =
+    (ticketDirection === 'out' && !!currentFacility?.can_ship_to_customer) ||
+    ticketDirection === 'fetch' ||
+    ((ticketDirection === 'in' || ticketDirection === 'gate') && currentFacility?.code === 'PD')
+  // Biển số + loại phiếu đã tự khớp lệnh — bảo vệ bấm ✕ bỏ lệnh thì KHÔNG tự khớp lại cùng biển đó nữa.
+  const autoMatchedKeyRef = useRef('')
 
   // F3 Transfer: pending transfers cho NM hiện tại (theo direction)
   // - OUT + facility != PD → transfers đang gửi từ facility này
@@ -337,46 +349,51 @@ export default function WeighingPage() {
     if (selectedContainer?.seal_no) setSealNoActual(selectedContainer.seal_no)
   }, [selectedContainerId])
 
-  // Load lệnh điều động: XUẤT đi cảng (chỉ PĐ) HOẶC FETCH đi lấy mủ (cả PĐ + TL/LAO).
-  useEffect(() => {
-    const needDispatch =
-      (ticketDirection === 'out' && currentFacility?.can_ship_to_customer) ||
-      ticketDirection === 'fetch'
-    if (!needDispatch) return
+  // Load lệnh điều động cho mọi loại phiếu có ô chọn lệnh (dispatchPickShown) — nạp lại mỗi lần đổi loại phiếu.
+  function reloadDispatchOrders() {
     setLoadingDispatch(true)
     dispatchService.listForWeighing()
       .then(setDispatchOrders)
       .catch(e => console.warn('Load dispatch orders failed:', e))
       .finally(() => setLoadingDispatch(false))
-  }, [ticketDirection, currentFacility?.can_ship_to_customer])
-
-  // Load TẤT CẢ container của lệnh khi chọn lệnh (cả xe).
-  // FETCH (đi lấy mủ) KHÔNG có dòng hàng → bỏ qua; getById đọc dispatch_order_lines
-  // mà anon app cân bị RLS chặn → gây lỗi 400 vô nghĩa.
+  }
   useEffect(() => {
-    if (!selectedDispatchOrderId || ticketDirection === 'fetch') { setDispatchLines([]); return }
+    if (dispatchPickShown) reloadDispatchOrders()
+  }, [ticketDirection, dispatchPickShown])
+
+  // Đổi loại phiếu khi CHƯA tạo phiếu: bỏ lệnh đã chọn nếu loại phiếu mới không có ô chọn lệnh hoặc
+  // không nhận loại chuyến đó (vd chọn lệnh đi cảng ở XUẤT rồi chuyển sang CỔNG) — kẻo gắn nhầm lúc tạo.
+  useEffect(() => {
+    if (ticket || !selectedDispatchOrderId) return
+    const d = dispatchOrders.find(o => o.id === selectedDispatchOrderId)
+    if (!dispatchPickShown || (d && !dispatchAllowedFor(ticketDirection, d))) setSelectedDispatchOrderId('')
+  }, [ticketDirection, dispatchPickShown])
+
+  // Load TẤT CẢ container của lệnh khi chọn lệnh (cả xe) — chỉ XUẤT cần (chia KL về từng container).
+  // Các loại phiếu khác KHÔNG đọc dispatch_order_lines (fetch không có dòng hàng; anon từng bị RLS chặn → lỗi 400).
+  useEffect(() => {
+    if (!selectedDispatchOrderId || ticketDirection !== 'out') { setDispatchLines([]); return }
     dispatchService.getById(selectedDispatchOrderId).then(res => {
       if (res) setDispatchLines(res.lines)
     }).catch(e => console.warn('Load dispatch lines failed:', e))
   }, [selectedDispatchOrderId, ticketDirection])
 
-  // Cân XUẤT/FETCH: TỰ khớp lệnh điều động theo BIỂN SỐ đầu kéo — operator quên chọn lệnh
-  // thì vẫn link để ghi KL thực về lệnh. Chỉ tự chọn khi đúng 1 lệnh khớp + chưa chọn + chưa tạo phiếu.
+  // TỰ khớp lệnh theo BIỂN SỐ khi operator quên chọn (mọi loại phiếu có ô chọn lệnh, chưa tạo phiếu).
+  // Luật ở dispatchPick.autoMatchDispatch: chỉ lệnh mới, đúng 1 lệnh khớp. Mỗi biển × loại phiếu chỉ tự
+  // khớp MỘT lần — bản cũ khớp lại ngay sau khi bảo vệ bấm ✕, không bỏ được lệnh khớp sai.
   useEffect(() => {
-    if (ticket || (ticketDirection !== 'out' && ticketDirection !== 'fetch') || selectedDispatchOrderId) return
-    const norm = (s?: string | null) => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
-    const plate = norm(vehiclePlate)
-    if (!plate) return
-    const matches = dispatchOrders.filter(d => norm(d.tractor_plate) === plate
-      && (ticketDirection !== 'fetch' || (d as any).trip_type === 'fetch_mu'))
-    if (matches.length === 1) {
-      const d = matches[0]
+    if (ticket || !dispatchPickShown || selectedDispatchOrderId) return
+    const key = `${ticketDirection}|${normPlate(vehiclePlate)}`
+    if (autoMatchedKeyRef.current === key) return
+    const d = autoMatchDispatch(dispatchOrders, ticketDirection, vehiclePlate)
+    if (d) {
+      autoMatchedKeyRef.current = key
       setSelectedDispatchOrderId(d.id)
       if (!driverName && d.driver_name) setDriverName(d.driver_name)
       if (!driverPhone && d.driver_phone) setDriverPhone(d.driver_phone)
-      message.info(`Đã tự khớp lệnh ${d.code} theo biển số ${vehiclePlate}`)
+      message.info(`Đã tự khớp lệnh ${d.code} theo biển số ${vehiclePlate} — sai thì bấm ✕ ở ô lệnh để bỏ`)
     }
-  }, [vehiclePlate, dispatchOrders, ticket, ticketDirection, selectedDispatchOrderId])
+  }, [vehiclePlate, dispatchOrders, ticket, ticketDirection, selectedDispatchOrderId, dispatchPickShown])
 
   // PĐ cân lần 2 (đi lấy mủ): tra pallet CÒN TRÊN XE (TL đã khai) để điền sẵn + đối chiếu,
   // KỂ CẢ phiếu chưa nối reference — tự khớp lệnh theo biển số. Đồng thời set order id để
@@ -656,6 +673,30 @@ export default function WeighingPage() {
   // ACTIONS
   // ============================================================================
 
+  /** Gắn phiếu cân ↔ lệnh điều động (link xuôi reference_*). Lỗi không chặn cân nhưng PHẢI báo —
+   *  bản cũ bọc try/catch quanh supabase (không bao giờ throw) nên gắn hỏng là im lặng. */
+  async function linkTicketToDispatch(ticketId: string, orderId: string) {
+    const { error: linkErr } = await supabase.from('weighbridge_tickets')
+      .update({ reference_type: 'dispatch_order', reference_id: orderId })
+      .eq('id', ticketId)
+    if (linkErr) {
+      console.warn('Gắn lệnh điều động lỗi:', linkErr.message)
+      message.warning('Chưa gắn được lệnh điều động vào phiếu — phiếu vẫn cân bình thường, báo quản trị để gắn lại.')
+    }
+  }
+
+  /** Chọn lệnh ở ô XUẤT / NHẬP / CỔNG: điền sẵn biển số + tài xế + SĐT; phiếu đã tạo (chọn muộn) → gắn ngay. */
+  async function pickDispatch(v?: string) {
+    setSelectedDispatchOrderId(v || '')
+    const d = v ? dispatchOrders.find(o => o.id === v) : null
+    if (d) {
+      if (d.tractor_plate) setVehiclePlate(d.tractor_plate.toUpperCase())
+      if (d.driver_name) setDriverName(d.driver_name)
+      if (d.driver_phone) setDriverPhone(d.driver_phone)
+    }
+    if (ticket && v) await linkTicketToDispatch(ticket.id, v)
+  }
+
   async function handleCreate() {
     if (!vehiclePlate.trim()) {
       setError('Nhập biển số xe')
@@ -697,8 +738,12 @@ export default function WeighingPage() {
         operator?.id,
       )
 
+      // Gắn Lệnh điều động (mọi loại phiếu có ô chọn lệnh) — báo cáo biết chuyến nào, XUẤT còn đồng bộ KL
+      // về container khi hoàn tất, Nhận mủ ghi KL mủ về lệnh.
+      if (dispatchPickShown && selectedDispatchOrderId) await linkTicketToDispatch(t.id, selectedDispatchOrderId)
+
       // GATE (cân cổng — hàng nội bộ): KHÔNG gắn nguồn mủ/deal/transfer/SO,
-      // KHÔNG lưu rubber fields (không dính tồn kho/DRC). Chỉ biển số + ghi chú.
+      // KHÔNG lưu rubber fields (không dính tồn kho/DRC). Chỉ biển số + ghi chú (+ lệnh điều động ở trên).
       if (ticketDirection === 'gate') {
         setTicket(t)
         setSuccess('Đã tạo phiếu cân cổng — Sẵn sàng cân lần 1 (xe vào)')
@@ -724,18 +769,6 @@ export default function WeighingPage() {
           await supabase.from('weighbridge_tickets').update(updates).eq('id', t.id)
         } catch (e) {
           console.warn('Link SO/container failed:', e)
-        }
-      }
-
-      // ĐỢT 2: link Lệnh điều động (để báo cáo biết hàng gì + đồng bộ KL khi hoàn tất)
-      if ((ticketDirection === 'out' || ticketDirection === 'fetch') && selectedDispatchOrderId) {
-        try {
-          await supabase.from('weighbridge_tickets').update({
-            reference_type: 'dispatch_order',
-            reference_id: selectedDispatchOrderId,
-          }).eq('id', t.id)
-        } catch (e) {
-          console.warn('Link dispatch order failed:', e)
         }
       }
 
@@ -1633,24 +1666,29 @@ export default function WeighingPage() {
               {isFetch && (
                 <Card size="small" title={isFetchSource ? '🚚 Cân mủ đi lấy (xuất tại NM này)' : '🚚 Nhận mủ từ NM khác (đi lấy mủ)'} style={{ borderRadius: 12, borderColor: '#0E7490' }}>
                   <div style={{ marginBottom: 10 }}>
-                    <Text style={{ fontSize: 12, color: '#64748b' }}>Lệnh điều động (đi lấy mủ)</Text>
+                    <Text style={{ fontSize: 12, color: '#64748b' }}>Lệnh điều động (đi lấy mủ · chở mủ · việc nội bộ)</Text>
                     {ticket ? (
                       // ĐÃ TẠO PHIẾU → KHOÁ lệnh, hiển thị read-only suốt 2 lần cân đến khi hoàn tất.
                       // Ưu tiên mã lệnh (selectedDispatch); nếu chưa tra được thì hiện biển số/tài xế trên phiếu.
                       <div style={{ marginTop: 4, padding: '8px 12px', background: '#ECFEFF', border: '1px solid #A5F3FC', borderRadius: 8, color: '#0E7490' }}>
                         <div style={{ fontSize: 13, fontWeight: 700 }}>
                           🔒 {selectedDispatch
-                            ? `${selectedDispatch.code}${selectedDispatch.tractor_plate ? ` · ${selectedDispatch.tractor_plate}` : ''}${selectedDispatch.driver_name ? ` · ${selectedDispatch.driver_name}` : ''}`
+                            ? dispatchMainLabel(selectedDispatch)
                             : `${ticket.vehicle_plate || ''}${ticket.driver_name ? ` · ${ticket.driver_name}` : ''}`}
                         </div>
                         <div style={{ fontSize: 11, fontWeight: 400, color: '#0891B2', marginTop: 2 }}>Lệnh đã khoá — không đổi được đến khi hoàn tất 2 lần cân</div>
                       </div>
-                    ) : (
+                    ) : (<>
                     <Select
                       value={selectedDispatchOrderId || undefined}
                       style={{ width: '100%', marginTop: 4 }}
-                      placeholder="Chọn lệnh đi lấy mủ (điền sẵn pallet mang đi)"
+                      placeholder="Chọn lệnh điều động — gõ mã, biển số, tài xế hoặc việc"
                       allowClear
+                      loading={loadingDispatch}
+                      showSearch
+                      filterOption={filterDispatchOption}
+                      optionRender={renderDispatchOption}
+                      notFoundContent="Không có lệnh phù hợp — bấm ↻ Tải lại nếu lệnh vừa tạo"
                       onChange={(v) => {
                         setSelectedDispatchOrderId(v || '')
                         const d = v ? dispatchOrders.find(o => o.id === v) : null
@@ -1665,19 +1703,10 @@ export default function WeighingPage() {
                           if (ext.fetch_lot_code) setConsolidationCode(ext.fetch_lot_code)
                         }
                       }}
-                      options={dispatchOrders
-                        .filter(d => (d as any).trip_type === 'fetch_mu')
-                        .map(d => {
-                          const ng = d.dispatch_date
-                            ? new Date(d.dispatch_date).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })
-                            : ''
-                          return {
-                            value: d.id,
-                            label: `${ng ? ng + ' · ' : ''}${d.code}${d.tractor_plate ? ` · ${d.tractor_plate}` : ''}${d.driver_name ? ` · 👤 ${d.driver_name}` : ''}${d.pickup_location ? ` · ${d.pickup_location}` : ''}`,
-                          }
-                        })}
+                      options={dispatchOptionGroups(dispatchOrders, 'fetch')}
                     />
-                    )}
+                    <DispatchPickHint onReload={reloadDispatchOrders} loading={loadingDispatch} sub={selectedDispatch ? dispatchSubLabel(selectedDispatch) : null} />
+                    </>)}
                   </div>
                   {/* Xe container: bàn cân TL không cân được → bỏ cân TL, chỉ PĐ cân. */}
                   {isFetchSource && !ticket && selectedDispatchOrderId && (
@@ -1876,64 +1905,41 @@ export default function WeighingPage() {
               {/* ĐỢT 2: Lệnh điều động — cân XUẤT đi cảng chọn lệnh để biết HÀNG GÌ + đồng bộ
                   KL/seal thực về lệnh. Chỉ hiện ở NM xuất khẩu (PD), ẩn khi đã chọn transfer. */}
               {ticketDirection === 'out' && !selectedTransferId && currentFacility?.can_ship_to_customer && (
-                <Card size="small" title="🚚 Lệnh điều động (xuất đi cảng)" style={{ borderRadius: 12, borderColor: PRIMARY }}>
+                <Card size="small" title="🚚 Lệnh điều động (xuất đi cảng · xe công ty)" style={{ borderRadius: 12, borderColor: PRIMARY }}>
                   <Space direction="vertical" size={12} style={{ width: '100%' }}>
                     <div>
                       <Text type="secondary" style={{ fontSize: 12 }}>Chọn lệnh điều động — để biết hàng gì + ghi KL cân về lệnh</Text>
                       {(ticket && selectedDispatchOrderId) ? (
                         <div style={{ marginTop: 4, padding: '8px 12px', background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: 8, color: '#065F46' }}>
                           <div style={{ fontSize: 13, fontWeight: 700 }}>
-                            🔒 {selectedDispatch
-                              ? `${selectedDispatch.code}${selectedDispatch.tractor_plate ? ` · ${selectedDispatch.tractor_plate}` : ''}${selectedDispatch.driver_name ? ` · ${selectedDispatch.driver_name}` : ''}`
-                              : 'Lệnh đã gắn (đang tải…)'}
+                            🔒 {selectedDispatch ? dispatchMainLabel(selectedDispatch) : 'Lệnh đã gắn (đang tải…)'}
                           </div>
                           <div style={{ fontSize: 11, fontWeight: 400, color: '#059669', marginTop: 2 }}>Lệnh đã khoá — không đổi được khi đang cân</div>
                         </div>
-                      ) : (
+                      ) : (<>
                       <Select
                         value={selectedDispatchOrderId || undefined}
-                        onChange={async v => {
-                          setSelectedDispatchOrderId(v || '')
-                          // Chọn lệnh → tự điền Biển số xe + Tài xế + SĐT từ lệnh.
-                          const d = v ? dispatchOrders.find(o => o.id === v) : null
-                          if (d) {
-                            if (d.tractor_plate) setVehiclePlate(d.tractor_plate.toUpperCase())
-                            if (d.driver_name) setDriverName(d.driver_name)
-                            if (d.driver_phone) setDriverPhone(d.driver_phone)
-                          }
-                          // Phiếu ĐÃ TẠO (đang cân dở) → chọn lệnh sau khi cân lần 1: lưu link
-                          // ngay (best-effort) để khi hoàn tất đồng bộ KL về đúng lệnh.
-                          if (ticket && v) {
-                            try {
-                              await supabase.from('weighbridge_tickets')
-                                .update({ reference_type: 'dispatch_order', reference_id: v })
-                                .eq('id', ticket.id)
-                            } catch (e) { console.warn('Link dispatch (phiếu đang dở) failed:', e) }
-                          }
-                        }}
-                        placeholder="Chọn lệnh điều động..."
+                        // Chọn lệnh → tự điền Biển số xe + Tài xế + SĐT; phiếu ĐÃ TẠO (chọn sau cân lần 1) → gắn ngay
+                        // để khi hoàn tất đồng bộ KL về đúng lệnh.
+                        onChange={v => { void pickDispatch(v) }}
+                        placeholder="Chọn lệnh điều động — gõ mã, biển số, tài xế hoặc việc"
                         style={{ width: '100%' }}
                         disabled={isCompleted}
                         allowClear
                         loading={loadingDispatch}
                         showSearch
-                        optionFilterProp="label"
-                        // Nhãn: NGÀY · Mã lệnh · Số xe (đầu kéo) · Tài xế.
-                        // Danh sách sort theo ngày điều động (mới nhất trên cùng); ngày hiện ở đầu nhãn để dễ tìm.
-                        options={dispatchOrders.map(d => {
-                          const ng = d.dispatch_date
-                            ? new Date(d.dispatch_date).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })
-                            : '—'
-                          return {
-                            value: d.id,
-                            label: `${ng} · ${d.code} · ${d.tractor_plate || 'chưa gán xe'}${d.driver_name ? ` · ${d.driver_name}` : ''}`,
-                          }
-                        })}
+                        filterOption={filterDispatchOption}
+                        optionRender={renderDispatchOption}
+                        notFoundContent="Không có lệnh phù hợp — bấm ↻ Tải lại nếu lệnh vừa tạo"
+                        // Nhóm Hôm nay → Hôm qua → Ngày tới → Cũ hơn; nhãn NGÀY · Mã · Loại chuyến · Biển số · Tài xế (dispatchPick.tsx).
+                        options={dispatchOptionGroups(dispatchOrders, 'out')}
                       />
-                      )}
+                      <DispatchPickHint onReload={reloadDispatchOrders} loading={loadingDispatch} sub={null} />
+                      </>)}
                       {selectedDispatch && (
                         <div style={{ marginTop: 8, padding: 8, background: '#ECFDF5', borderRadius: 8 }}>
-                          <Text strong style={{ color: '#065F46' }}>{selectedDispatch.customer_name || '—'}</Text>
+                          {/* Chuyến nội bộ không có khách → hiện việc của chuyến (lý do) thay cho "—". */}
+                          <Text strong style={{ color: '#065F46' }}>{selectedDispatch.customer_name || dispatchSubLabel(selectedDispatch)}</Text>
                           <br />
                           <Text type="secondary" style={{ fontSize: 12 }}>
                             🚛 {selectedDispatch.tractor_plate || '—'}{selectedDispatch.trailer_plate ? ` + ${selectedDispatch.trailer_plate}` : ''}
@@ -2357,6 +2363,43 @@ export default function WeighingPage() {
               {/* Vehicle info */}
               <Card size="small" title="Thông tin vận chuyển" style={{ borderRadius: 12 }}>
                 <Row gutter={[12, 12]}>
+                  {/* CỔNG + NHẬP ở PĐ: xe CÔNG TY đi theo lệnh điều động (chở viên nén, nhận hàng 3L…) → bảo vệ chọn lệnh
+                      để điền sẵn xe/tài xế + gắn phiếu vào chuyến. XUẤT và Nhận mủ có ô chọn riêng ở thẻ phía trên. */}
+                  {dispatchPickShown && (ticketDirection === 'in' || ticketDirection === 'gate') && (
+                    <Col span={24}>
+                      <Text type="secondary" style={{ fontSize: 12 }}>Lệnh điều động (xe công ty)</Text>
+                      {(ticket && selectedDispatchOrderId) ? (
+                        <div style={{ marginTop: 4, padding: '8px 12px', background: '#F1F5F9', border: '1px solid #CBD5E1', borderRadius: 8, color: '#334155' }}>
+                          <div style={{ fontSize: 13, fontWeight: 700 }}>
+                            🔒 {selectedDispatch ? dispatchMainLabel(selectedDispatch) : 'Lệnh đã gắn'}
+                          </div>
+                          {selectedDispatch && <div style={{ fontSize: 12, marginTop: 2 }}>📋 {dispatchSubLabel(selectedDispatch)}</div>}
+                        </div>
+                      ) : (<>
+                        <Select
+                          size="large"
+                          value={selectedDispatchOrderId || undefined}
+                          onChange={v => { void pickDispatch(v) }}
+                          placeholder="Xe công ty → chọn lệnh (gõ mã, biển số, tài xế…). Xe ngoài: bỏ trống"
+                          style={{ width: '100%', marginTop: 4 }}
+                          disabled={isCompleted}
+                          allowClear
+                          loading={loadingDispatch}
+                          showSearch
+                          filterOption={filterDispatchOption}
+                          optionRender={renderDispatchOption}
+                          notFoundContent="Không có lệnh phù hợp — bấm ↻ Tải lại nếu lệnh vừa tạo"
+                          options={dispatchOptionGroups(dispatchOrders, ticketDirection)}
+                        />
+                        <DispatchPickHint
+                          onReload={reloadDispatchOrders}
+                          loading={loadingDispatch}
+                          sub={selectedDispatch ? dispatchSubLabel(selectedDispatch) : null}
+                          note="Chọn lệnh sẽ điền sẵn biển số, tài xế và gắn phiếu cân vào chuyến."
+                        />
+                      </>)}
+                    </Col>
+                  )}
                   <Col span={24}>
                     <Text type="secondary" style={{ fontSize: 12 }}>Biển số xe *</Text>
                     <AutoComplete

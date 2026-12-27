@@ -681,7 +681,7 @@ function TabXacNhan({ may, dsMa, chiXem }: { may: string; dsMa: MccMa[]; chiXem:
             className="px-3 py-1.5 rounded-lg text-sm bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50">Thêm xác nhận</button>
         </div>
         <ul className="text-xs text-gray-600 list-disc pl-5 space-y-0.5">
-          <li><b>Hoàn thành ca</b>: ca trưởng báo người đó làm đủ ca → chốt đúng ca đã chọn, ĐỦ công (không trừ trễ / về sớm), giữ nguyên giờ máy. Chỉ áp khi người đó có đúng một phiên trong ngày.</li>
+          <li><b>Hoàn thành ca</b>: ca trưởng báo người đó làm đủ ca → chốt đúng ca đã chọn, ĐỦ công (không trừ trễ / về sớm), giữ nguyên giờ máy. Mỗi người mỗi ngày một lời; ngày làm 2 ca thì áp cho phiên của đúng ca đã chọn.</li>
           <li><b>Giờ vào thật</b>: người đăng ký khuôn mặt giữa ca (đã làm từ trước) → phiên vẫn chờ lượt ra như thường; trễ + phút làm tính từ giờ này.</li>
         </ul>
       </div>

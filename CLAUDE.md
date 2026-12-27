@@ -428,9 +428,13 @@ không bắt buộc CCCD, in phiếu nhiệt 80mm. Xem [docs/CAN_MU_LE_KE_HOACH.
   ① Quên ra: quá giờ hết ca 90' không có lượt ra → tự chốt theo lịch kíp + cờ "thiếu lượt ra"; **quá 2 lần/tháng/người → chờ xác nhận**
   (`quenRaToiDaThang`, cờ `quen_ra_nhieu_lan`; đếm theo tháng của ngày công, mọi phiên thiếu ra kể cả đang chờ). ② Quên vào · ra giữa
   hai ca · ra trước giờ hết ca hơn 60' → không tự chọn ca, ca trưởng/HC xác nhận trong ngày hoặc hôm sau ở `/attendance/mcc` (ca trưởng
-  chưa có tài khoản ERP). ③ Vào trễ / về sớm: vẫn chốt ca, ghi số phút theo ngưỡng của từng ca (bảng `shifts`); trừ hay không do HCNS
-  quyết ở bảng công. ④ Ngày làm 2 ca: như mục trên. ⑤ Sổ ghép mã máy + xác nhận từng người nằm trên ERP (`mcc_people`, `mcc_xac_nhan`),
-  không còn file trên máy tính trạm.
+  chưa có tài khoản ERP). ⚠ Code chỉ để chờ "ra giữa hai ca / ra sớm hơn 60'" khi KÍP CHƯA CÓ CA ngày đó; kíp đã có ca (xác nhận hoặc
+  suy) thì ra muộn ≤ 4h = ca kíp + giờ ở lại, ra sớm bao nhiêu cũng chốt ca kíp + phút về sớm (luật 4 ngày 25/12). Owner chưa chốt có ép
+  ra sớm hơn 60' về chờ không — muốn ép phải thêm kiểu xác nhận giữ phút về sớm ("Hoàn thành ca" cho đủ công). ③ Vào trễ / về sớm: vẫn
+  chốt ca, ghi số phút theo ngưỡng của từng ca (bảng `shifts`); trừ hay không do HCNS quyết ở bảng công. ④ Ngày làm 2 ca: như mục trên.
+  ⑤ Sổ ghép mã máy + xác nhận từng người nằm trên ERP (`mcc_people`, `mcc_xac_nhan`), không còn file trên máy tính trạm.
+  Khung luật cho Hành chính ở đầu màn Xác nhận ca kíp (`LuatChamCongMay.tsx`: số đọc từ `LUAT_XEP_CA`, cặp 2 ca từ `capHaiCa`, mức
+  trễ/về sớm 15' gõ tay theo bảng `shifts`) — đổi luật thì soát chữ ở đó. Quy ước màn: IN ĐẬM = phải xác nhận.
 
 ## Git
 - Single branch: `main`

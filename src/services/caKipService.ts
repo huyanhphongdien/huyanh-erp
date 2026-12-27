@@ -12,9 +12,9 @@
 // ============================================================================
 
 import { supabase } from '../lib/supabase'
-import { NOI_CA } from '../lib/xepCaMayChamCong'
+import { NOI_CA, tachCaKip } from '../lib/xepCaMayChamCong'
 import type { CaMau } from '../lib/xepCaMayChamCong'
-import { chuanHoaCaKip } from '../lib/suyCaKip'
+import { capHaiCa, chuanHoaCaKip } from '../lib/suyCaKip'
 import { dichLoiHeThong } from '../utils/dichLoiHeThong'
 
 export interface CaCuaBoPhan {
@@ -176,6 +176,17 @@ export function haiCaHopLe(id1: string, id2: string, ca: CaCuaBoPhan[]): boolean
   const b = ca.find(c => c.id === id2)
   if (!a || !b || a.id === b.id) return false
   return chuanHoaCaKip(`${a.code}${NOI_CA}${b.code}`, ca.map(caMauCua)) != null
+}
+
+/** Mọi cặp "hai ca trong một ngày" làm được của bộ phận (ca sớm trước) — cùng luật với haiCaHopLe, để màn liệt kê đúng luật */
+export function cacCapHaiCa(ca: CaCuaBoPhan[]): [CaCuaBoPhan, CaCuaBoPhan][] {
+  const theoMa = new Map(ca.map(c => [c.code, c]))
+  const kq: [CaCuaBoPhan, CaCuaBoPhan][] = []
+  for (const ma of capHaiCa(ca.map(caMauCua))) {
+    const [a, b] = tachCaKip(ma).map(m => theoMa.get(m))
+    if (a && b) kq.push([a, b])
+  }
+  return kq
 }
 
 /** Thành viên của kíp vào một ngày (theo hiệu lực) */

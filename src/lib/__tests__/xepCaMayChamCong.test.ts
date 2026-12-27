@@ -402,6 +402,43 @@ test('Lịch 2 ca mà người này chỉ làm Ca 1 → 1 phiên Ca 1, không ph
   assertEqual(p.ca?.code, 'SHORT_1');
 });
 
+// ─── Quên quẹt ra nhiều lần trong tháng (luật 6, owner chốt 27/12/2026) ─────
+test('Quên ra lần 1–2 trong tháng → tự chốt theo lịch; lần 3 → chờ xác nhận, phương án = ca theo lịch', () => {
+  const ps = xep(['25 05:50', '26 05:52', '27 05:48'], '28 12:00', { caDuKien: () => 'SHORT_1' });
+  assertEqual(ps.length, 3, 'số phiên');
+  assertEqual(ps.map(p => p.trangThai).join(','), 'da_chot,da_chot,cho_xac_nhan');
+  assert(ps[0].canhBao.includes('thieu_luot_ra') && !ps[0].canhBao.includes('quen_ra_nhieu_lan'));
+  const p = ps[2];
+  assert(p.canhBao.includes('quen_ra_nhieu_lan') && p.canhBao.includes('thieu_luot_ra'));
+  assertEqual(p.ca, null);
+  assertEqual(p.cong, 0);
+  assertEqual(p.phuongAn[0].ca[0].code, 'SHORT_1');
+  assertEqual(p.phuongAn[0].ngay, '2026-12-27');
+  assert(p.lyDo.includes('lần thứ 3 trong tháng 12/2026'), p.lyDo);
+  // Ngưỡng đổi được qua luat: 0 lần → quên ra lần đầu đã chờ xác nhận
+  assertEqual(mot(xep(['25 05:50'], '26 12:00', { caDuKien: () => 'SHORT_1', luat: { quenRaToiDaThang: 0 } })).trangThai, 'cho_xac_nhan');
+});
+
+test('Quên ra: đếm theo tháng của ngày công — sang tháng mới đếm lại', () => {
+  const ps = xep(['2026-12-29 05:50', '2026-12-30 05:50', '2026-12-31 05:50', '2027-01-02 05:50'], '2027-01-03 12:00',
+    { caDuKien: () => 'SHORT_1' });
+  assertEqual(ps.map(p => `${p.ngay}|${p.trangThai}`).join(','),
+    '2026-12-29|da_chot,2026-12-30|da_chot,2026-12-31|cho_xac_nhan,2027-01-02|da_chot');
+});
+
+test('Quên ra: phiên có lượt ra không bị đếm; phiên quên ra không có lịch (đã chờ sẵn) vẫn được đếm', () => {
+  const lich = { caDuKien: (d: string) => (d >= '2026-12-27' ? 'SHORT_1' : null) };
+  const ps = xep(['25 05:50', '26 05:50', '26 14:05', '27 05:50', '28 05:50'], '29 12:00', lich);
+  assertEqual(ps.map(p => `${p.ngay.slice(8)}|${p.trangThai}`).join(','), '25|cho_xac_nhan,26|da_chot,27|da_chot,28|cho_xac_nhan');
+  assert(!ps[0].canhBao.includes('quen_ra_nhieu_lan'), 'lần 1 (không lịch) chờ vì không có lịch, không phải vì quá lần');
+  assert(ps[3].canhBao.includes('quen_ra_nhieu_lan'), 'lần 3 → quá lần');
+});
+
+test('Quên ra: phiên đang làm (chưa quá giờ hết ca + 90\') không bị đếm', () => {
+  const ps = xep(['25 05:50', '26 05:50', '27 05:50'], '27 10:00', { caDuKien: () => 'SHORT_1' });
+  assertEqual(ps.map(p => p.trangThai).join(','), 'da_chot,da_chot,dang_lam');
+});
+
 // ─── Phiên ca trưởng đã xác nhận ─────────────────────────────────────────────
 test('Phiên đã xác nhận là vách ngăn: 18:00 không bị ghép nhầm làm lượt ra', () => {
   const luot = ['25 05:50', '25 07:30', '25 18:00', '26 06:00'];

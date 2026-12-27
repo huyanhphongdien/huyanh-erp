@@ -14,6 +14,8 @@
 //  3. Ra ở giữa hai ca (vd 16h) hoặc không quẹt ra → xem lịch kíp; vẫn không rõ → CHỜ CA TRƯỞNG XÁC NHẬN.
 //  4. Có lịch kíp thì theo lịch: lịch Ca 1 mà ra 18h = Ca 1 + 4 giờ ở lại (tăng ca, cần phiếu duyệt).
 //  5. Giờ ở lại sau ca chỉ là ĐỀ XUẤT — thành tăng ca khi có phiếu duyệt (giống app chấm công).
+//  6. Quên quẹt ra (owner chốt 27/12/2026, ban hành 01/2027): quá giờ hết ca 90' không có lượt ra → tự chốt theo lịch
+//     kíp + cờ "thiếu lượt ra"; mỗi người tối đa 2 lần / tháng (theo ngày công) — từ lần quên ra thứ 3 → chờ xác nhận.
 //
 // Ghép vào/ra (đi lần lượt theo thời gian, từng người):
 //  - Các lượt cách nhau ≤ 30 phút là MỘT lần quẹt (bấm lặp): giờ vào lấy lượt đầu, giờ ra lấy lượt cuối.
@@ -70,6 +72,7 @@ export const LUAT_XEP_CA = {
   haiCaLienToiDaPhut: 16 * 60,  // 2 ca nối nhau (vd Ca 1 + Ca 2) tối đa 16h
   baoOLaiTuPhut: 30,            // ở lại sau giờ hết ca từ 30' mới ghi "ở lại"
   cachBietDiem: 20,             // hai ca cùng khớp mà điểm lệch chênh < 20 → không tự chọn
+  quenRaToiDaThang: 2,          // quên quẹt ra quá số lần này / tháng → lần sau không tự chốt theo lịch kíp, chờ xác nhận
 }
 export type LuatXepCa = typeof LUAT_XEP_CA
 
@@ -83,6 +86,7 @@ export type CanhBao =
   | 'ra_giua_hai_ca' | 'hai_ca_lien' | 'theo_lich_kip' | 'lech_lich_kip'
   | 'vao_ngoai_gio_ca' | 'ra_qua_som' | 'o_lai_qua_lau' | 'khop_nhieu_ca'
   | 'doi_kip'  // đổi ca ngày ↔ ca đêm so với phiên ngay trước — nếu không đổi kíp thì có thể đã quên quẹt
+  | 'quen_ra_nhieu_lan'  // quên quẹt ra quá quenRaToiDaThang lần trong tháng → không tự chốt nữa, chờ xác nhận
 
 /** Một phương án xếp ca để ca trưởng chọn (tốt nhất trước). */
 export interface PhuongAnCa {
@@ -602,6 +606,28 @@ export function xepCaMotNguoi(luot: number[], caMau: CaMau[], tc: TuyChonXepCa):
       p.lyDo += ` Phiên trước là ${truoc.ca.ten} — nếu không đổi kíp thì có thể đã quên quẹt một lượt.`
     }
     truoc = p
+  }
+
+  // Quên quẹt ra (luật 6): đếm MỌI phiên đã hết giờ mà không có lượt ra (tự chốt theo lịch hay đang chờ) theo tháng của
+  // ngày công, theo thứ tự thời gian — chạy lại cùng dữ liệu cùng kết quả. Quá L.quenRaToiDaThang lần thì phiên tự chốt
+  // chuyển sang chờ xác nhận; phương án giữ đúng ca theo lịch để "hoàn thành ca" một chạm. Làm SAU vòng đổi kíp để
+  // không đổi cách soát đổi kíp; suyCaKip chấm phiên thiếu ra như nhau dù đã chốt hay chờ (0,5 điểm) nên suy ca kíp không đổi.
+  const quenRa = new Map<string, number>()
+  for (let i = 0; i < kq.length; i++) {
+    const p = kq[i]
+    if (p.vao == null || !p.canhBao.includes('thieu_luot_ra')) continue
+    const thang = p.ngay.slice(0, 7)
+    const lan = (quenRa.get(thang) ?? 0) + 1
+    quenRa.set(thang, lan)
+    if (lan <= L.quenRaToiDaThang || p.trangThai !== 'da_chot' || !p.ca) continue
+    const ca = p.ca
+    kq[i] = {
+      ...p, trangThai: 'cho_xac_nhan', ca: null, phuongAn: [{ ca: [ca], ngay: p.ngay, moTa: ca.ten, lech: 0 }],
+      cong: 0, phutLam: 0, phutTre: 0, phutVeSom: 0, phutOLai: 0, trangThaiCong: 'present',
+      canhBao: [...p.canhBao, 'quen_ra_nhieu_lan'],
+      lyDo: `Vào ${gioVN(p.vao)}, không có lượt ra — quên quẹt ra lần thứ ${lan} trong tháng ${p.ngay.slice(5, 7)}/${p.ngay.slice(0, 4)}`
+        + ` (tự chốt tối đa ${L.quenRaToiDaThang} lần/tháng). Theo lịch kíp là ${ca.ten}. Chờ ca trưởng xác nhận.`,
+    }
   }
   return kq
 }

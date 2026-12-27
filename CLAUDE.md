@@ -425,11 +425,12 @@ không bắt buộc CCCD, in phiếu nhiệt 80mm. Xem [docs/CAN_MU_LE_KE_HOACH.
   27/12/2026); màn Xác nhận ca kíp có ô "Ca thứ 2 trong ngày". Mỗi phiên khớp ca nào thì chốt ca đó → 2 dòng attendance cùng ngày KHÁC ca (khoá
   duy nhất employee_id + date + shift_id) → bảng công "2ca". ⚠ Xác nhận ngày đó chỉ "Ca 1" là đè gợi ý 2 ca → phiên Ca 3 thành chờ xác nhận.
 - **Luật công máy ban hành 01/2027 (owner chốt 27/12/2026)** — ngưỡng ở `LUAT_XEP_CA` (xepCaMayChamCong), đổi luật = sửa hằng ở đó:
-  ① Quên ra: quá giờ hết ca 90' không có lượt ra → tự chốt theo lịch kíp + cờ "thiếu lượt ra"; **quá 2 lần/tháng/người → chờ xác nhận
-  (CHƯA code)**. ② Quên vào · ra giữa hai ca · ra trước giờ hết ca hơn 60' → không tự chọn ca, ca trưởng/HC xác nhận trong ngày hoặc hôm sau
-  ở `/attendance/mcc` (ca trưởng chưa có tài khoản ERP). ③ Vào trễ / về sớm: vẫn chốt ca, ghi số phút theo ngưỡng của từng ca (bảng `shifts`);
-  trừ hay không do HCNS quyết ở bảng công. ④ Ngày làm 2 ca: như mục trên. ⑤ Sổ ghép mã máy + xác nhận từng người nằm trên ERP
-  (`mcc_people`, `mcc_xac_nhan`), không còn file trên máy tính trạm.
+  ① Quên ra: quá giờ hết ca 90' không có lượt ra → tự chốt theo lịch kíp + cờ "thiếu lượt ra"; **quá 2 lần/tháng/người → chờ xác nhận**
+  (`quenRaToiDaThang`, cờ `quen_ra_nhieu_lan`; đếm theo tháng của ngày công, mọi phiên thiếu ra kể cả đang chờ). ② Quên vào · ra giữa
+  hai ca · ra trước giờ hết ca hơn 60' → không tự chọn ca, ca trưởng/HC xác nhận trong ngày hoặc hôm sau ở `/attendance/mcc` (ca trưởng
+  chưa có tài khoản ERP). ③ Vào trễ / về sớm: vẫn chốt ca, ghi số phút theo ngưỡng của từng ca (bảng `shifts`); trừ hay không do HCNS
+  quyết ở bảng công. ④ Ngày làm 2 ca: như mục trên. ⑤ Sổ ghép mã máy + xác nhận từng người nằm trên ERP (`mcc_people`, `mcc_xac_nhan`),
+  không còn file trên máy tính trạm.
 
 ## Git
 - Single branch: `main`

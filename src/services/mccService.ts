@@ -82,7 +82,10 @@ export interface MccLuot {
   bo_qua_luc: string | null
 }
 
-export type MccKieuXacNhan = 'du_ca' | 'gio_vao'
+/** du_ca = Hoàn thành ca (đủ công) · ve_som = Về sớm thật (chốt ca theo giờ máy, giữ phút về sớm) · gio_vao = Giờ vào thật */
+export type MccKieuXacNhan = 'du_ca' | 've_som' | 'gio_vao'
+/** Hai kiểu CHỐT CA (cần chọn ca) — mỗi người mỗi ngày chỉ một lời đang dùng (index ux_mcc_xac_nhan_chot_ca) */
+export const laXacNhanChotCa = (k: MccKieuXacNhan): k is 'du_ca' | 've_som' => k === 'du_ca' || k === 've_som'
 export interface MccXacNhan {
   id: number
   device_code: string
@@ -153,8 +156,8 @@ export const MCC_NAP_COLORS: Record<MccKetQuaNap, string> = {
 }
 export const MCC_NHAT_KY_LOAI_LABELS: Record<MccNhatKy['loai'], string> = { doc: 'Đọc máy', nap: 'Tính công', sua: 'Hành chính sửa' }
 export const MCC_NHAT_KY_LOAI_COLORS: Record<MccNhatKy['loai'], string> = { doc: 'blue', nap: 'green', sua: 'gold' }
-export const MCC_XAC_NHAN_LABELS: Record<MccKieuXacNhan, string> = { du_ca: 'Hoàn thành ca', gio_vao: 'Giờ vào thật' }
-export const MCC_XAC_NHAN_COLORS: Record<MccKieuXacNhan, string> = { du_ca: 'green', gio_vao: 'blue' }
+export const MCC_XAC_NHAN_LABELS: Record<MccKieuXacNhan, string> = { du_ca: 'Hoàn thành ca', ve_som: 'Về sớm thật', gio_vao: 'Giờ vào thật' }
+export const MCC_XAC_NHAN_COLORS: Record<MccKieuXacNhan, string> = { du_ca: 'green', ve_som: 'orange', gio_vao: 'blue' }
 
 /** Trạng thái đọc máy: lần đọc thành công gần nhất cách bao lâu (trạm chạy 5 phút/lần) */
 export function trangThaiDocMay(d: Pick<MccThietBi, 'doc_luc'> | null | undefined, bayGio = Date.now()): MccTrangThaiDoc {
@@ -191,6 +194,7 @@ export function dichLoiMcc(e: unknown, fallback = 'Thao tác thất bại'): str
   const ma = Object.keys(LOI_MCC).find(k => s.includes(k))
   if (ma) return LOI_MCC[ma]
   if (s.includes('ux_mcc_xac_nhan_dang_dung')) return 'Người này ngày đó đã có xác nhận cùng loại — huỷ cái cũ trước khi thêm.'
+  if (s.includes('ux_mcc_xac_nhan_chot_ca')) return 'Người này ngày đó đã có lời chốt ca (Hoàn thành ca hoặc Về sớm thật) — huỷ lời cũ trước khi thêm.'
   return dichLoiHeThong(e, fallback)
 }
 
@@ -250,7 +254,7 @@ export const mccService = {
   async themXacNhan(p: { device_code: string; employee_id: string; ngay: string; kieu: MccKieuXacNhan; ca_code: string | null; gio: string | null; ghi_chu: string | null }) {
     const { error } = await supabase.from('mcc_xac_nhan').insert({
       device_code: p.device_code, employee_id: p.employee_id, ngay: p.ngay, kieu: p.kieu,
-      ca_code: p.kieu === 'du_ca' ? p.ca_code : null, gio: p.kieu === 'gio_vao' ? p.gio : null, ghi_chu: p.ghi_chu?.trim() || null,
+      ca_code: laXacNhanChotCa(p.kieu) ? p.ca_code : null, gio: p.kieu === 'gio_vao' ? p.gio : null, ghi_chu: p.ghi_chu?.trim() || null,
     })
     if (error) throw error
   },

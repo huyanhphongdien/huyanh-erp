@@ -428,9 +428,13 @@ không bắt buộc CCCD, in phiếu nhiệt 80mm. Xem [docs/CAN_MU_LE_KE_HOACH.
   ① Quên ra: quá giờ hết ca 90' không có lượt ra → tự chốt theo lịch kíp + cờ "thiếu lượt ra"; **quá 2 lần/tháng/người → chờ xác nhận**
   (`quenRaToiDaThang`, cờ `quen_ra_nhieu_lan`; đếm theo tháng của ngày công, mọi phiên thiếu ra kể cả đang chờ). ② Quên vào · ra giữa
   hai ca · ra trước giờ hết ca hơn 60' → không tự chọn ca, ca trưởng/HC xác nhận trong ngày hoặc hôm sau ở `/attendance/mcc` (ca trưởng
-  chưa có tài khoản ERP). ⚠ Code chỉ để chờ "ra giữa hai ca / ra sớm hơn 60'" khi KÍP CHƯA CÓ CA ngày đó; kíp đã có ca (xác nhận hoặc
-  suy) thì ra muộn ≤ 4h = ca kíp + giờ ở lại, ra sớm bao nhiêu cũng chốt ca kíp + phút về sớm (luật 4 ngày 25/12). Owner chưa chốt có ép
-  ra sớm hơn 60' về chờ không — muốn ép phải thêm kiểu xác nhận giữ phút về sớm ("Hoàn thành ca" cho đủ công). ③ Vào trễ / về sớm: vẫn
+  chưa có tài khoản ERP). Owner chốt thêm 27/12/2026: ra trước giờ hết ca hơn 60' → chờ KỂ CẢ khi kíp đã có ca (kíp có ca thì ra muộn
+  ≤ 4h = ca kíp + giờ ở lại, ra sớm ≤ 60' = ca kíp + phút về sớm); phiên thiếu RA mà có quẹt thêm sau giờ vào (< 3h nên không thành lượt
+  ra) → chờ, không tự chốt đủ ca (lượt đó có thể là giờ về thật). Xác nhận có 3 kiểu (`mcc_xac_nhan.kieu`): `du_ca` "Hoàn thành ca" = ĐỦ
+  công, không trễ/về sớm · `ve_som` "Về sớm thật" = chốt ca đã chọn theo GIỜ MÁY, giữ phút về sớm/trễ, thiếu ra thì lấy lần quẹt thêm
+  cuối làm giờ ra (`chotTheoGioMay` ở xepCaMayChamCong; máy không có giờ ra nào thì không áp, phải "Hoàn thành ca") · `gio_vao` "Giờ vào
+  thật" (kèm `ve_som` được). Mỗi người mỗi ngày MỘT lời chốt ca (`ux_mcc_xac_nhan_chot_ca`); migration `hr_mcc_p2_xac_nhan_ve_som.sql`
+  (đã áp 27/12/2026). ③ Vào trễ / về sớm: vẫn
   chốt ca, ghi số phút theo ngưỡng của từng ca (bảng `shifts`); trừ hay không do HCNS quyết ở bảng công. ④ Ngày làm 2 ca: như mục trên.
   ⑤ Sổ ghép mã máy + xác nhận từng người nằm trên ERP (`mcc_people`, `mcc_xac_nhan`), không còn file trên máy tính trạm.
   Khung luật cho Hành chính ở đầu màn Xác nhận ca kíp (`LuatChamCongMay.tsx`: số đọc từ `LUAT_XEP_CA`, cặp 2 ca từ `capHaiCa`, mức

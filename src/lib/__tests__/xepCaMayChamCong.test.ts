@@ -8,7 +8,7 @@
  * (nghỉ 60', trễ cho phép 15', giờ chuẩn 7h ca ngắn / 11h ca dài).
  */
 
-import { gioVN, ngayVN, thoiLuong, tuGioMay, xepCaMotNguoi } from '../xepCaMayChamCong.ts';
+import { chotTheoGioMay, gioVN, ngayVN, thoiLuong, tuGioMay, xepCaMotNguoi } from '../xepCaMayChamCong.ts';
 import type { CaMau, PhienLam, TuyChonXepCa } from '../xepCaMayChamCong.ts';
 
 type Case = { name: string; fn: () => void };
@@ -265,12 +265,102 @@ test('Lịch kíp Ca 1 mà ra 18:00 → Ca 1 + ở lại 4 giờ (luật 4)', ()
   assert(p.canhBao.includes('theo_lich_kip') && p.canhBao.includes('o_lai'));
 });
 
-test('Lịch kíp Ca ngày, ra 16:00 → Ca ngày theo lịch, về sớm 2 giờ', () => {
+test('Lịch kíp Ca ngày, ra 16:00 (sớm 2 giờ, quá 60\') → chờ xác nhận, phương án = Ca ngày theo lịch (luật ② 27/12)', () => {
   const p = mot(xep(['25 06:00', '25 16:00'], '26 08:00', { caDuKien: () => 'LONG_DAY' }));
+  assertEqual(p.trangThai, 'cho_xac_nhan');
+  assertEqual(p.ca, null);
+  assertEqual(p.cong, 0);
+  assertEqual(p.ngay, '2026-12-25');
+  assert(p.canhBao.includes('ra_qua_som') && p.canhBao.includes('theo_lich_kip'), p.canhBao.join(','));
+  assertEqual(p.phuongAn.length, 1);
+  assertEqual(p.phuongAn[0].ca[0].code, 'LONG_DAY');
+  assert(p.phuongAn[0].moTa.includes('về sớm 2 giờ'), p.phuongAn[0].moTa);
+  assert(p.lyDo.includes('sớm hơn giờ hết Ca ngày (Dài) (18:00) 2 giờ'), p.lyDo);
+});
+
+test('Lịch kíp Ca ngày, ra 17:00 (sớm đúng 60\') / 17:10 → vẫn chốt theo lịch + phút về sớm', () => {
+  const a = mot(xep(['25 06:00', '25 17:00'], '26 08:00', { caDuKien: () => 'LONG_DAY' }));
+  assertEqual(a.trangThai, 'da_chot');
+  assertEqual(a.phutVeSom, 60);
+  const b = mot(xep(['25 06:00', '25 17:10'], '26 08:00', { caDuKien: () => 'LONG_DAY' }));
+  assertEqual(b.trangThai, 'da_chot');
+  assertEqual(b.ca?.code, 'LONG_DAY');
+  assertEqual(b.cong, 1.5);
+  assertEqual(b.phutVeSom, 50);
+  assertEqual(b.trangThaiCong, 'early_leave');
+});
+
+test('Về sớm thật: chốt ca đã chọn theo giờ máy — đủ công của ca, giữ phút về sớm / trễ', () => {
+  const cho = mot(xep(['25 06:40', '25 16:00'], '26 08:00', { caDuKien: () => 'LONG_DAY' }));
+  assertEqual(cho.trangThai, 'cho_xac_nhan');
+  const p = chotTheoGioMay(cho, CA_SX.find(c => c.code === 'LONG_DAY')!, 'HC xác nhận 26/12: về sớm thật');
+  assert(typeof p !== 'string', String(p));
+  if (typeof p === 'string') return;
   assertEqual(p.trangThai, 'da_chot');
   assertEqual(p.ca?.code, 'LONG_DAY');
+  assertEqual(p.cong, 1.5);
+  assertEqual(p.phutTre, 40);
   assertEqual(p.phutVeSom, 120);
-  assertEqual(p.trangThaiCong, 'early_leave');
+  assertEqual(p.phutLam, 9 * 60 + 20 - 60);
+  assertEqual(p.trangThaiCong, 'late_and_early');
+  assertEqual(p.phuongAn.length, 0);
+  assert(p.canhBao.includes('ve_som') && p.canhBao.includes('vao_tre'), p.canhBao.join(','));
+  assert(p.lyDo.startsWith('Ca ngày (Dài) — HC xác nhận 26/12: về sớm thật (tính theo giờ máy). Trễ 40 phút. Về sớm 2 giờ.'), p.lyDo);
+  assert(p.lyDo.includes('Máy: vào 06:40, ra 16:00.'), p.lyDo);
+});
+
+test('Lịch kíp, quẹt thêm 08:00 rồi không quẹt ra → chờ xác nhận (không tự chốt đủ ca); Về sớm thật lấy 08:00 làm giờ ra', () => {
+  const lich = { caDuKien: () => 'SHORT_1' };
+  assertEqual(mot(xep(['25 06:00', '25 08:00'], '25 12:00', lich)).trangThai, 'dang_lam', 'chưa hết giờ ca + 90\' vẫn đang làm');
+  const p = mot(xep(['25 06:00', '25 08:00'], '25 16:00', lich));
+  assertEqual(p.trangThai, 'cho_xac_nhan');
+  assertEqual(p.cong, 0);
+  assertEqual(p.ra, null);
+  assertEqual(p.ngay, '2026-12-25');
+  assert(['thieu_luot_ra', 'quet_them', 'theo_lich_kip'].every(c => p.canhBao.includes(c as never)), p.canhBao.join(','));
+  assertEqual(p.phuongAn[0].ca[0].code, 'SHORT_1');
+  assert(p.lyDo.includes('có thể là giờ về thật') && p.lyDo.includes('08:00'), p.lyDo);
+  const v = chotTheoGioMay(p, CA_SX.find(c => c.code === 'SHORT_1')!, 'HC xác nhận 26/12: về sớm thật');
+  assert(typeof v !== 'string', String(v));
+  if (typeof v === 'string') return;
+  assertEqual(gioVN(v.ra!), '08:00');
+  assertEqual(v.cong, 1);
+  assertEqual(v.phutVeSom, 360);
+  assertEqual(v.phutLam, 60);
+  assert(v.lyDo.includes('lấy lần quẹt thêm 08:00 làm giờ ra'), v.lyDo);
+});
+
+test('Lượt lạc TRƯỚC giờ vào (03:30) không tính là quẹt thêm sau vào → quên ra vẫn tự chốt theo lịch', () => {
+  const p = mot(xep(['25 03:30', '25 05:50'], '25 16:00', { caDuKien: () => 'SHORT_1' }));
+  assertEqual(gioVN(p.vao!), '05:50');
+  assertEqual(p.trangThai, 'da_chot');
+  assertEqual(p.ca?.code, 'SHORT_1');
+  assert(p.canhBao.includes('thieu_luot_ra') && p.canhBao.includes('quet_them'), p.canhBao.join(','));
+});
+
+test('Về sớm thật không áp được: quên quẹt ra hẳn / giờ máy ngoài ca đã chọn → trả lý do', () => {
+  const ps = xep(['25 05:50', '26 05:52', '27 05:48'], '28 12:00', { caDuKien: () => 'SHORT_1' });
+  const lan3 = ps[2];
+  assertEqual(lan3.trangThai, 'cho_xac_nhan');
+  const a = chotTheoGioMay(lan3, CA_SX.find(c => c.code === 'SHORT_1')!, 'x');
+  assert(typeof a === 'string' && a.includes('Hoàn thành ca'), String(a));
+  const [raSang] = xep(['25 05:47', '25 17:52'], '25 20:00', LICH_DEM);
+  const b = chotTheoGioMay(raSang, CA_SX.find(c => c.code === 'SHORT_1')!, 'x');
+  assert(typeof b === 'string' && b.includes('không nằm trong Ca 1 (Ngắn) ngày 24/12'), String(b));
+});
+
+test('Về sớm thật cho phiên thiếu lượt vào → coi như vào đúng giờ bắt đầu ca', () => {
+  const [raSang] = xep(['25 05:47', '25 17:52'], '25 20:00', LICH_DEM);
+  const p = chotTheoGioMay(raSang, CA_SX.find(c => c.code === 'LONG_NIGHT')!, 'x');
+  assert(typeof p !== 'string', String(p));
+  if (typeof p === 'string') return;
+  assertEqual(p.ngay, '2026-12-24');
+  assertEqual(p.vao, null, 'không bịa giờ vào');
+  assertEqual(p.cong, 1.5);
+  assertEqual(p.phutTre, 0);
+  assertEqual(p.phutVeSom, 0, 'ra sớm 13 phút ≤ 15 phút cho phép');
+  assertEqual(p.phutLam, 11 * 60 + 47 - 60);
+  assert(p.lyDo.includes('coi như vào đúng 18:00'), p.lyDo);
 });
 
 test('Lịch kíp Ca ngày, không quẹt ra → giữa ca đang làm; quá giờ thì chốt theo lịch, ghi thiếu lượt ra', () => {
@@ -417,6 +507,14 @@ test('Quên ra lần 1–2 trong tháng → tự chốt theo lịch; lần 3 →
   assert(p.lyDo.includes('lần thứ 3 trong tháng 12/2026'), p.lyDo);
   // Ngưỡng đổi được qua luat: 0 lần → quên ra lần đầu đã chờ xác nhận
   assertEqual(mot(xep(['25 05:50'], '26 12:00', { caDuKien: () => 'SHORT_1', luat: { quenRaToiDaThang: 0 } })).trangThai, 'cho_xac_nhan');
+});
+
+test('Quên ra: phiên quẹt thêm mà thiếu ra (đang chờ) cũng là một lần quên ra trong tháng', () => {
+  const ps = xep(['25 05:50', '25 07:00', '26 05:50', '27 05:50'], '28 12:00', { caDuKien: () => 'SHORT_1' });
+  assertEqual(ps.length, 3, 'số phiên');
+  assertEqual(ps.map(p => p.trangThai).join(','), 'cho_xac_nhan,da_chot,cho_xac_nhan');
+  assert(!ps[0].canhBao.includes('quen_ra_nhieu_lan'), 'lần 1 chờ vì quẹt thêm');
+  assert(ps[2].canhBao.includes('quen_ra_nhieu_lan'), 'lần 3 → quá lần');
 });
 
 test('Quên ra: đếm theo tháng của ngày công — sang tháng mới đếm lại', () => {

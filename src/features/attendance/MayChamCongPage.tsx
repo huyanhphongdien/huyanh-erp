@@ -4,7 +4,8 @@
 // ============================================================================
 // Trạm ở nhà máy đọc máy chấm công 5 phút/lần, đẩy lượt quẹt lên ERP rồi gọi hàm máy chủ mcc-nap tính công (owner duyệt
 // 26/12/2026). Trang này thay cho việc sửa tay bộ nạp: Hành chính ghép mã mới với nhân viên, bỏ qua mã quản trị / mã thử,
-// đánh dấu mã cũ, bỏ lượt quẹt thử, xác nhận "hoàn thành ca" / "giờ vào thật" của từng người, và xem trạm còn đọc máy không.
+// đánh dấu mã cũ, bỏ lượt quẹt thử, xác nhận "hoàn thành ca" / "về sớm thật" / "giờ vào thật" của từng người, và xem trạm còn
+// đọc máy không.
 // Mọi thay đổi có hiệu lực ở lần tính công kế tiếp (≤ 5 phút) hoặc khi bấm "Tính công ngay". Quyền do DB quyết
 // (useCaKipMe = người xác nhận ca kíp). Dữ liệu + nhãn: src/services/mccService.ts (một nguồn).
 // ============================================================================
@@ -19,8 +20,9 @@ import EnumTag from '../../components/common/EnumTag'
 import { LimitNotice, stdPagination } from '../../components/common/tableDefaults'
 import { useCaKipMe } from '../../hooks/useCaKipMe'
 import { useDebounce } from '../../hooks/useDebounce'
+import { LUAT_XEP_CA, thoiLuong } from '../../lib/xepCaMayChamCong'
 import {
-  dichLoiMcc, maCanXem, mccDangChayThu, mccService, MCC_DOC_COLORS, MCC_DOC_LABELS, MCC_NAP_COLORS, MCC_NAP_LABELS, MCC_NHAT_KY_LOAI_COLORS,
+  dichLoiMcc, laXacNhanChotCa, maCanXem, mccDangChayThu, mccService, MCC_DOC_COLORS, MCC_DOC_LABELS, MCC_NAP_COLORS, MCC_NAP_LABELS, MCC_NHAT_KY_LOAI_COLORS,
   MCC_NHAT_KY_LOAI_LABELS, MCC_XAC_NHAN_COLORS, MCC_XAC_NHAN_LABELS, trangThaiDocMay,
 } from '../../services/mccService'
 import type { MccKetQuaTinh, MccKieuXacNhan, MccLuot, MccMa, MccNhanVienChon, MccNhatKy, MccThietBi, MccXacNhan } from '../../services/mccService'
@@ -639,12 +641,12 @@ function TabXacNhan({ may, dsMa, chiXem }: { may: string; dsMa: MccMa[]; chiXem:
     onError: (e) => message.error(dichLoiMcc(e, 'Không huỷ được')),
   })
   const tenCa = (code: string | null) => caQ.data?.find(c => c.code === code)?.name ?? code ?? '—'
-  const du = !!nv && !!ngay && (kieu === 'du_ca' ? !!ca : /^([01]\d|2[0-3]):[0-5]\d$/.test(gio))
+  const du = !!nv && !!ngay && (laXacNhanChotCa(kieu) ? !!ca : /^([01]\d|2[0-3]):[0-5]\d$/.test(gio))
   const cot: ColumnsType<MccXacNhan> = [
     { title: 'Ngày ca', dataIndex: 'ngay', width: 100, render: v => <span className="tabular-nums">{fmtDate(v)}</span> },
     { title: 'Nhân viên', key: 'nv', width: 190, render: (_, x) => x.nhan_vien ? `${x.nhan_vien.full_name} · ${x.nhan_vien.code}` : '—' },
     { title: 'Loại', dataIndex: 'kieu', width: 130, render: v => <EnumTag value={v} labels={MCC_XAC_NHAN_LABELS} colors={MCC_XAC_NHAN_COLORS} /> },
-    { title: 'Ca / giờ', key: 'cg', width: 140, render: (_, x) => x.kieu === 'du_ca' ? tenCa(x.ca_code) : `từ ${x.gio}` },
+    { title: 'Ca / giờ', key: 'cg', width: 140, render: (_, x) => laXacNhanChotCa(x.kieu) ? tenCa(x.ca_code) : `từ ${x.gio}` },
     { title: 'Ghi vào công', dataIndex: 'loi', render: v => <span className="text-xs text-gray-700">{v}</span> },
     {
       title: 'Trạng thái', key: 'tt', width: 190,
@@ -671,8 +673,8 @@ function TabXacNhan({ may, dsMa, chiXem }: { may: string; dsMa: MccMa[]; chiXem:
             optionFilterProp="label" options={nguoi.map(x => ({ value: x.id, label: `${x.ten} · mã ${x.ma.join(', ')}` }))} />
           <input type="date" value={ngay} max={todayVN()} onChange={e => e.target.value && setNgay(e.target.value)} className="border border-gray-300 rounded-md px-2 py-1 text-sm bg-white" title="Ngày ca" />
           <Radio.Group value={kieu} onChange={e => setKieu(e.target.value)} optionType="button"
-            options={[{ value: 'du_ca', label: MCC_XAC_NHAN_LABELS.du_ca }, { value: 'gio_vao', label: MCC_XAC_NHAN_LABELS.gio_vao }]} />
-          {kieu === 'du_ca'
+            options={(['du_ca', 've_som', 'gio_vao'] as const).map(k => ({ value: k, label: MCC_XAC_NHAN_LABELS[k] }))} />
+          {laXacNhanChotCa(kieu)
             ? <Select placeholder="Ca" value={ca} onChange={setCa} style={{ width: 200 }} loading={caQ.isLoading}
                 options={(caQ.data ?? []).map(c => ({ value: c.code, label: `${c.name} (${c.start_time.slice(0, 5)}–${c.end_time.slice(0, 5)})` }))} />
             : <input type="time" value={gio} onChange={e => setGio(e.target.value.slice(0, 5))} className="border border-gray-300 rounded-md px-2 py-1 text-sm bg-white" title="Giờ vào thật" />}
@@ -681,8 +683,10 @@ function TabXacNhan({ may, dsMa, chiXem }: { may: string; dsMa: MccMa[]; chiXem:
             className="px-3 py-1.5 rounded-lg text-sm bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50">Thêm xác nhận</button>
         </div>
         <ul className="text-xs text-gray-600 list-disc pl-5 space-y-0.5">
-          <li><b>Hoàn thành ca</b>: ca trưởng báo người đó làm đủ ca → chốt đúng ca đã chọn, ĐỦ công (không trừ trễ / về sớm), giữ nguyên giờ máy. Mỗi người mỗi ngày một lời; ngày làm 2 ca thì áp cho phiên của đúng ca đã chọn.</li>
-          <li><b>Giờ vào thật</b>: người đăng ký khuôn mặt giữa ca (đã làm từ trước) → phiên vẫn chờ lượt ra như thường; trễ + phút làm tính từ giờ này.</li>
+          <li><b>Hoàn thành ca</b>: ca trưởng báo người đó làm đủ ca → chốt đúng ca đã chọn, ĐỦ công (không trừ trễ / về sớm), giữ nguyên giờ máy.</li>
+          <li><b>Về sớm thật</b>: người đó làm đúng ca đã chọn nhưng về sớm thật (ra trước giờ hết ca hơn {thoiLuong(LUAT_XEP_CA.raTruocHetCaPhut)}, hoặc lần quẹt thêm chính là lúc về) → chốt ca đó theo giờ máy, ghi phút về sớm (và trễ nếu có) để HCNS quyết ở bảng công. Máy không có giờ ra nào (quên quẹt ra hẳn) thì không áp được — chọn Hoàn thành ca.</li>
+          <li><b>Giờ vào thật</b>: người đăng ký khuôn mặt giữa ca (đã làm từ trước) → phiên vẫn chờ lượt ra như thường; trễ + phút làm tính từ giờ này. Đi kèm Về sớm thật được.</li>
+          <li>Mỗi người mỗi ngày một lời chốt ca (Hoàn thành ca hoặc Về sớm thật); ngày làm 2 ca thì áp cho phiên của đúng ca đã chọn. Đổi ý thì huỷ lời cũ rồi thêm lời mới.</li>
         </ul>
       </div>
       <PageState loading={xnQ.isLoading} error={xnQ.error} onRetry={() => xnQ.refetch()} empty={!xnQ.isLoading && !(xnQ.data ?? []).length} emptyText="Chưa có xác nhận nào">

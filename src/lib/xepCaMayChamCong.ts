@@ -12,10 +12,15 @@
 //  2. Chốt ca khi có lượt RA: ra khoảng giờ hết ca nào thì là ca đó
 //     (vào 6h: ra ≈ 14h → Ca 1 = 1 công; ra ≈ 18h → Ca ngày = 1,5 công).
 //  3. Ra ở giữa hai ca (vd 16h) hoặc không quẹt ra → xem lịch kíp; vẫn không rõ → CHỜ CA TRƯỞNG XÁC NHẬN.
-//  4. Có lịch kíp thì theo lịch: lịch Ca 1 mà ra 18h = Ca 1 + 4 giờ ở lại (tăng ca, cần phiếu duyệt).
+//  4. Có lịch kíp thì theo lịch: lịch Ca 1 mà ra 18h = Ca 1 + 4 giờ ở lại (tăng ca, cần phiếu duyệt). Ra sớm không quá
+//     60' vẫn chốt theo lịch + phút về sớm. Ra TRƯỚC giờ hết ca hơn 60' (owner chốt 27/12/2026, ban hành 01/2027) thì không tự
+//     chốt kể cả khi kíp đã có ca → chờ xác nhận: "Hoàn thành ca" (đủ công) hoặc "Về sớm thật" (chotTheoGioMay — chốt ca đó,
+//     giữ giờ máy, ghi phút về sớm để HCNS quyết ở bảng công).
 //  5. Giờ ở lại sau ca chỉ là ĐỀ XUẤT — thành tăng ca khi có phiếu duyệt (giống app chấm công).
 //  6. Quên quẹt ra (owner chốt 27/12/2026, ban hành 01/2027): quá giờ hết ca 90' không có lượt ra → tự chốt theo lịch
 //     kíp + cờ "thiếu lượt ra"; mỗi người tối đa 2 lần / tháng (theo ngày công) — từ lần quên ra thứ 3 → chờ xác nhận.
+//     Phiên thiếu ra mà CÓ quẹt thêm sau giờ vào (chưa đủ 3 giờ nên không phải lượt ra) thì không tự chốt: lượt đó có thể
+//     là giờ về thật (về sớm) → chờ xác nhận (cùng ngày 27/12/2026).
 //
 // Ghép vào/ra (đi lần lượt theo thời gian, từng người):
 //  - Các lượt cách nhau ≤ 30 phút là MỘT lần quẹt (bấm lặp): giờ vào lấy lượt đầu, giờ ra lấy lượt cuối.
@@ -102,6 +107,7 @@ export interface PhienLam {
   ra: number | null
   moc: number               // mốc sắp xếp: giờ vào, hoặc giờ ra khi thiếu lượt vào
   luotQuet: number[]        // mọi lượt thuộc phiên (kể cả bấm lặp / quẹt thêm)
+  quetThem: number[]        // các lần quẹt thêm (không phải vào / ra), mỗi lần lấy lượt cuối — "Về sớm thật" dùng làm giờ ra khi thiếu ra
   trangThai: TrangThaiPhien
   ca: CaMau | null          // ca đã chốt (null khi chưa chốt)
   phuongAn: PhuongAnCa[]
@@ -302,6 +308,7 @@ function xepRaThieuVao(pt: { ra: Cum; them: Cum[]; lich: CaLich }, L: LuatXepCa)
   return {
     ngay, vao: null, ra, moc: ra,
     luotQuet: [...pt.ra.luot, ...pt.them.flatMap(c => c.luot)].sort((a, b) => a - b),
+    quetThem: pt.them.map(c => c.cuoi),
     trangThai: 'cho_xac_nhan', ca: null,
     phuongAn: [{ ca: [ca], ngay, moTa: `${ca.ten} ngày ${ngayNgan(ngay)} (thiếu lượt vào)`, lech: 0 }],
     lyDo: `Ra ${gioVN(ra)} ngày ${ngayNgan(ngayVN(ra))}, không có lượt vào → theo lịch kíp là ${ca.ten} ngày `
@@ -415,7 +422,8 @@ function xepMotPhien(pt0: PhienTho, caMau: CaMau[], L: LuatXepCa, tc: TuyChonXep
   const ganNhat = [...don].sort((a, b) => Math.abs(a.lechVao) - Math.abs(b.lechVao))[0]
 
   const khung = {
-    ngay: ganNhat?.ngay ?? ngayVN(vao), vao, ra, moc: vao, luotQuet, ca: null as CaMau | null, phuongAn: [] as PhuongAnCa[],
+    ngay: ganNhat?.ngay ?? ngayVN(vao), vao, ra, moc: vao, luotQuet, quetThem: pt.them.map(c => c.cuoi),
+    ca: null as CaMau | null, phuongAn: [] as PhuongAnCa[],
     cong: 0, phutLam: ra != null ? Math.max(0, phutGiua(vao, ra) - 60) : 0,
     phutTre: 0, phutVeSom: 0, phutOLai: 0, trangThaiCong: 'present' as PhienLam['trangThaiCong'],
   }
@@ -468,6 +476,20 @@ function xepMotPhien(pt0: PhienTho, caMau: CaMau[], L: LuatXepCa, tc: TuyChonXep
   // ── Chưa có lượt ra
   if (ra == null) {
     if (uvLich && tc.bayGio > uvLich.ketThuc + L.raSauHetCaPhut * PHUT) {
+      // Có quẹt thêm SAU giờ vào (chưa đủ 3 giờ nên không thành lượt ra): lượt đó có thể là giờ về thật → không tự chốt
+      // đủ ca theo lịch (owner chốt 27/12/2026). Phương án = ca theo lịch: "Hoàn thành ca" nếu làm đủ, "Về sớm thật" nếu
+      // về lúc quẹt thêm (chotTheoGioMay lấy lượt đó làm giờ ra).
+      if (pt.them.some(c => c.dau > vao)) {
+        const ca = uvLich.ca[0]
+        return {
+          ...choXacNhan(
+            `${vaoRa}, không có lượt ra — có quẹt thêm chưa tới ${thoiLuong(L.phienNganNhatPhut)} sau giờ vào, có thể là giờ về thật`
+            + ` → theo lịch kíp là ${ca.ten}.`,
+            ['thieu_luot_ra', 'theo_lich_kip'], [{ ca: [ca], ngay: uvLich.ngay, moTa: ca.ten, lech: 0 }],
+          ),
+          ngay: uvLich.ngay,
+        }
+      }
       return chot(uvLich, `${vaoRa}, không có lượt ra → ${uvLich.ca[0].ten} theo lịch kíp.`, ['theo_lich_kip'])
     }
     const hetCuaSo = Math.max(...don.map(u => u.ketThuc)) + L.raSauHetCaPhut * PHUT
@@ -495,7 +517,7 @@ function xepMotPhien(pt0: PhienTho, caMau: CaMau[], L: LuatXepCa, tc: TuyChonXep
   const toPhuongAn = (ds: ChamDiem[]): PhuongAnCa[] =>
     ds.slice(0, 3).map(x => ({ ca: x.u.ca, ngay: x.u.ngay, moTa: moTaPhuongAn(x, L), lech: x.lech }))
 
-  // Luật 4: có lịch kíp → theo lịch (ra lệch thì ghi ở lại / về sớm)
+  // Luật 4: có lịch kíp → theo lịch (ra muộn ≤ 4 giờ thì ghi ở lại; ra sớm ≤ 60' thì ghi về sớm)
   if (uvLich) {
     const x = cham(uvLich)
     if (x.lechRa > L.oLaiToiDaPhut) {
@@ -503,6 +525,18 @@ function xepMotPhien(pt0: PhienTho, caMau: CaMau[], L: LuatXepCa, tc: TuyChonXep
         `${vaoRa} — quá ${thoiLuong(x.lechRa)} sau giờ hết ${uvLich.ca[0].ten} (ca theo lịch kíp); có thể làm 2 ca liền.`,
         ['o_lai_qua_lau', 'theo_lich_kip'], toPhuongAn(tatCa),
       )
+    }
+    // Ra trước giờ hết ca hơn 60' → không tự chốt dù kíp đã có ca (owner chốt 27/12/2026): ca trưởng xác nhận
+    // "Hoàn thành ca" (đủ công) hoặc "Về sớm thật" (chốt ca này, giữ phút về sớm). Phương án = ca theo lịch.
+    if (x.lechRa < -L.raTruocHetCaPhut) {
+      const ca = uvLich.ca[0]
+      return {
+        ...choXacNhan(
+          `${vaoRa} — sớm hơn giờ hết ${ca.ten} (${gioVN(uvLich.ketThuc)}) ${thoiLuong(-x.lechRa)} (ca theo lịch kíp).`,
+          ['ra_qua_som', 'theo_lich_kip'], [{ ca: [ca], ngay: uvLich.ngay, moTa: moTaPhuongAn(x, L), lech: 0 }],
+        ),
+        ngay: uvLich.ngay,
+      }
     }
     return chot(uvLich, `${vaoRa} → ${uvLich.ca[0].ten} theo lịch kíp.`, ['theo_lich_kip'])
   }
@@ -630,6 +664,43 @@ export function xepCaMotNguoi(luot: number[], caMau: CaMau[], tc: TuyChonXepCa):
     }
   }
   return kq
+}
+
+/**
+ * "Về sớm thật" — ca trưởng / HC xác nhận ở trang Máy chấm công (owner chốt 27/12/2026): người đó làm ĐÚNG ca `ca` của ngày
+ * công p.ngay nhưng về sớm thật → chốt ca đó, GIỮ giờ máy, tính trễ / về sớm / giờ làm như phiên tự chốt (khác "Hoàn thành
+ * ca" = đủ công, không trễ / về sớm). Thiếu lượt ra → lấy lần quẹt thêm cuối sau giờ vào làm giờ ra (và ghi vào `ra`); thiếu
+ * lượt vào → coi như vào đúng giờ bắt đầu ca. Trả CHUỖI = lý do không áp được (vd quên quẹt ra hẳn: máy không có giờ ra để
+ * tính → phải dùng "Hoàn thành ca"; giờ máy không nằm trong ca đã chọn).
+ */
+export function chotTheoGioMay(p: PhienLam, ca: CaMau, loi: string, luat: Partial<LuatXepCa> = {}): PhienLam | string {
+  const L: LuatXepCa = { ...LUAT_XEP_CA, ...luat }
+  const batDau = mocVN(p.ngay, ca.batDau)
+  const ketThuc = mocVN(ca.quaDem ? congNgay(p.ngay, 1) : p.ngay, ca.ketThuc)
+  const vao = p.vao ?? batDau
+  const sauVao = p.vao != null && p.ra == null ? p.quetThem.filter(t => t > vao) : []
+  const raQuetThem = sauVao.length ? sauVao[sauVao.length - 1] : null
+  const ra = p.ra ?? raQuetThem
+  if (ra == null) return 'máy không có giờ ra (quên quẹt ra) — dùng "Hoàn thành ca"'
+  if (!(vao < ketThuc && ra > batDau && ra > vao && ra <= ketThuc + L.oLaiToiDaPhut * PHUT)) {
+    return `giờ máy (${p.vao != null ? `vào ${gioVN(p.vao)}, ` : ''}ra ${gioVN(ra)}) không nằm trong ${ca.ten} ngày ${ngayNgan(p.ngay)}`
+  }
+  const so = tinhSo(ca, { ca: [ca], ngay: p.ngay, batDau, ketThuc, lechVao: phutGiua(batDau, vao) }, vao, ra)
+  const cb: CanhBao[] = p.canhBao.filter(c => c !== 'vao_tre' && c !== 've_som' && c !== 'o_lai')
+  let ghi = ''
+  if (so.phutTre) { cb.push('vao_tre'); ghi += ` Trễ ${thoiLuong(so.phutTre)}.` }
+  if (so.phutVeSom) { cb.push('ve_som'); ghi += ` Về sớm ${thoiLuong(so.phutVeSom)}.` }
+  if (so.phutOLai >= L.baoOLaiTuPhut) {
+    cb.push('o_lai')
+    ghi += ` Ở lại ${thoiLuong(so.phutOLai)} sau giờ hết ca — chỉ tính tăng ca khi có phiếu duyệt.`
+  }
+  const may = p.vao == null ? `ra ${gioVN(ra)}, không có lượt vào (coi như vào đúng ${gioVN(batDau)})`
+    : raQuetThem != null ? `vào ${gioVN(vao)}, không có lượt ra (lấy lần quẹt thêm ${gioVN(ra)} làm giờ ra)`
+    : `vào ${gioVN(vao)}, ra ${gioVN(ra)}`
+  return {
+    ...p, ra, trangThai: 'da_chot', ca, phuongAn: [], canhBao: cb, cong: ca.cong, ...so,
+    lyDo: `${ca.ten} — ${loi} (tính theo giờ máy).${ghi} Máy: ${may}.`,
+  }
 }
 
 /** Nhãn trạng thái phiên (một chỗ, mọi màn đọc từ đây). */

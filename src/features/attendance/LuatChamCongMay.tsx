@@ -5,8 +5,9 @@
 // Luật chốt 27/12/2026, ban hành 01/2027 (CLAUDE.md › "Luật công máy ban hành 01/2027"). Dòng IN ĐẬM = trường hợp Hành
 // chính phải xác nhận (yêu cầu "tô đen những dòng cần xác nhận"); bảng thành viên của màn dùng cùng quy ước.
 // Mọi ngưỡng đọc từ LUAT_XEP_CA, cặp hai ca đọc từ capHaiCa (qua cacCapHaiCa) — đổi luật ở lib thì chữ ở đây đổi theo.
-// Viết theo ĐÚNG bộ xếp ca đang chạy: kíp đã có ca ngày đó → ra sớm / ra muộn tới 4 giờ vẫn chốt theo ca kíp (ghi phút
-// về sớm / giờ ở lại); chỉ khi kíp chưa có ca thì ra giữa hai ca, ra sớm hơn 1 giờ… mới chờ xác nhận.
+// Viết theo ĐÚNG bộ xếp ca đang chạy: kíp đã có ca ngày đó → ra muộn tới 4 giờ, ra sớm không quá 1 giờ vẫn chốt theo ca kíp
+// (ghi giờ ở lại / phút về sớm); ra sớm hơn 1 giờ, hoặc quẹt thêm mà thiếu lượt ra → chờ xác nhận kể cả khi kíp đã có ca
+// (owner chốt 27/12/2026; xác nhận "Về sớm thật" giữ phút về sớm, "Hoàn thành ca" cho đủ công).
 // ============================================================================
 
 import { useMemo, useState } from 'react'
@@ -35,7 +36,12 @@ const NHAC_NLD: { text: string; xn?: boolean }[] = [
       + 'phải chờ ca trưởng xác nhận mới có công.',
     xn: true,
   },
+  { text: 'Quẹt thêm giữa ca mà không quẹt ra: phải chờ ca trưởng xác nhận mới có công.', xn: true },
   { text: 'Quên quẹt vào: luôn phải chờ ca trưởng xác nhận mới có công.', xn: true },
+  {
+    text: `Về trước giờ hết ca hơn ${thoiLuong(L.raTruocHetCaPhut)}: vẫn quẹt mặt lúc về, rồi chờ ca trưởng xác nhận mới có công.`,
+    xn: true,
+  },
   { text: 'Ngày làm 2 ca: quẹt vào và quẹt ra cho từng ca.' },
   { text: `Vào trễ hoặc về sớm quá ${TRE_VE_SOM_PHUT} phút đều được ghi lại.` },
 ]
@@ -146,6 +152,10 @@ export default function LuatChamCongMay({ ca, tenBoPhan }: { ca: CaCuaBoPhan[]; 
                     ra”. Mỗi người được tự chốt tối đa {L.quenRaToiDaThang} lần một tháng.
                   </Dong>
                   <Dong xn>Quên quẹt ra từ lần thứ {L.quenRaToiDaThang + 1} trong tháng → chờ xác nhận.</Dong>
+                  <Dong xn>
+                    Có quẹt thêm trong {thoiLuong(L.phienNganNhatPhut)} sau lượt vào (máy không coi là lượt ra) mà không có
+                    lượt ra → chờ xác nhận, vì lần quẹt đó có thể là lúc về.
+                  </Dong>
                 </Muc>
 
                 <Muc so={2} ten="Không rõ ca">
@@ -162,15 +172,18 @@ export default function LuatChamCongMay({ ca, tenBoPhan }: { ca: CaCuaBoPhan[]; 
                     xác nhận.
                   </Dong>
                   <Dong xn>
-                    Kíp chưa có ca ngày đó: quên ra, ra giữa hai ca, ra trước giờ hết ca hơn{' '}
-                    {thoiLuong(L.raTruocHetCaPhut)}, hoặc giờ quẹt khớp cả hai ca → chờ xác nhận.
+                    Kíp chưa có ca ngày đó: quên ra, ra giữa hai ca, hoặc giờ quẹt khớp cả hai ca → chờ xác nhận.
                   </Dong>
                 </Muc>
 
                 <Muc so={3} ten="Vào trễ, về sớm, ở lại">
                   <Dong>
-                    Kíp đã có ca ngày đó: vào trễ hay ra sớm (kể cả sớm hơn {thoiLuong(L.raTruocHetCaPhut)}) vẫn chốt ca của
-                    kíp. Trễ hoặc về sớm quá {TRE_VE_SOM_PHUT} phút thì ghi số phút. Trừ hay không do HCNS quyết ở bảng công.
+                    Kíp đã có ca ngày đó: vào trễ, hoặc ra sớm không quá {thoiLuong(L.raTruocHetCaPhut)}, vẫn chốt ca của kíp.
+                    Trễ hoặc về sớm quá {TRE_VE_SOM_PHUT} phút thì ghi số phút. Trừ hay không do HCNS quyết ở bảng công.
+                  </Dong>
+                  <Dong xn>
+                    Ra trước giờ hết ca hơn {thoiLuong(L.raTruocHetCaPhut)} → chờ xác nhận, kể cả khi kíp đã có ca. Ca trưởng
+                    cho về mà vẫn tính đủ công thì chọn “Hoàn thành ca”; về sớm thật thì chọn “Về sớm thật” để ghi phút về sớm.
                   </Dong>
                   <Dong>
                     Ra sau giờ hết ca từ {thoiLuong(L.baoOLaiTuPhut)} tới {thoiLuong(L.oLaiToiDaPhut)}: chốt ca của kíp, ghi giờ
@@ -214,7 +227,8 @@ export default function LuatChamCongMay({ ca, tenBoPhan }: { ca: CaCuaBoPhan[]; 
                   <b className="font-bold text-gray-900">
                     Ai còn ở tình trạng “{CHO_XN}”: hỏi ca trưởng, rồi xác nhận ở {trangMay}, tab “Xác nhận từng người”
                   </b>
-                  . Chọn “Hoàn thành ca” (tính đủ công của ca) hoặc “Giờ vào thật” (người đăng ký khuôn mặt giữa ca).
+                  . Chọn “Hoàn thành ca” (tính đủ công của ca), “Về sớm thật” (chốt ca, ghi phút về sớm) hoặc “Giờ vào thật”
+                  (người đăng ký khuôn mặt giữa ca).
                 </li>
                 <li>
                   Người mới đăng ký khuôn mặt: ghép mã máy với nhân viên ở tab “Mã trên máy” của {trangMay}. Chưa ghép thì

@@ -25,7 +25,7 @@
 // Luật xếp ca từng người: src/lib/xepCaMayChamCong.ts · suy ca của kíp: src/lib/suyCaKip.ts (một nguồn luật).
 // ============================================================================
 
-import { NOI_CA, TRANG_THAI_PHIEN_LABEL, gioVN, mocVN, ngayVN, tachCaKip, thoiLuong, tuGioMay, xepCaMotNguoi } from '../../../src/lib/xepCaMayChamCong.ts'
+import { NOI_CA, TRANG_THAI_PHIEN_LABEL, chotTheoGioMay, gioVN, mocVN, ngayVN, tachCaKip, thoiLuong, tuGioMay, xepCaMotNguoi } from '../../../src/lib/xepCaMayChamCong.ts'
 import type { CaMau, PhienLam } from '../../../src/lib/xepCaMayChamCong.ts'
 import { KIP_NGHI, chuanHoaCaKip, suyCaKip, tenCaKip } from '../../../src/lib/suyCaKip.ts'
 import type { KetQuaSuyKip, ThanhVienKip } from '../../../src/lib/suyCaKip.ts'
@@ -454,8 +454,13 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
     // ── Xác nhận từng người (trang Máy chấm công)
     const xnDb = await db.sql<{ employee_id: string; ngay: string; kieu: string; ca_code: string | null; gio: string | null; loi: string }>(
       `select employee_id, ngay::text as ngay, kieu, ca_code, gio, loi from mcc_xac_nhan
-       where device_code = ${q(tc.may)} and huy_luc is null and ngay >= ${q(TU)}::date`)
-    const PHIEN_XAC_NHAN = new Map(xnDb.filter(x => x.kieu === 'du_ca' && x.ca_code).map(x => [`${x.employee_id}|${x.ngay}`, { ca: x.ca_code!, loi: x.loi }]))
+       where device_code = ${q(tc.may)} and huy_luc is null and ngay >= ${q(TU)}::date order by tao_luc, id`)
+    // Lời CHỐT CA của một người một ngày: "Hoàn thành ca" (du_ca, đủ công) hoặc "Về sớm thật" (ve_som, giữ giờ máy) — DB cho
+    // đúng một lời đang dùng mỗi người mỗi ngày (ux_mcc_xac_nhan_chot_ca); lỡ có hai thì lời mới hơn thắng (order by tao_luc)
+    type KieuChotCa = 'du_ca' | 've_som'
+    const TEN_KIEU_CHOT: Record<KieuChotCa, string> = { du_ca: 'hoàn thành ca', ve_som: 'về sớm thật' }
+    const PHIEN_XAC_NHAN = new Map(xnDb.filter(x => (x.kieu === 'du_ca' || x.kieu === 've_som') && x.ca_code)
+      .map(x => [`${x.employee_id}|${x.ngay}`, { kieu: x.kieu as KieuChotCa, ca: x.ca_code!, loi: x.loi }]))
     const GIO_VAO_XAC_NHAN = new Map(xnDb.filter(x => x.kieu === 'gio_vao' && x.gio).map(x => [`${x.employee_id}|${x.ngay}`, { gio: x.gio!, loi: x.loi }]))
     const tenXn = (k: string) => `${tenTheoId.get(k.split('|')[0]) ?? k.slice(0, 8)} ${k.split('|')[1]}`
 
@@ -467,9 +472,10 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
     const truocNgayBatDau: string[] = []
     // Khoá so dòng cũ ↔ phiên mới: giờ vào; phiên thiếu vào thì giờ ra
     const khoaPhien = (empId: string, vao: number | null, ra: number | null) => `${empId}|${vao != null ? vao : `r${ra}`}`
-    // "Hoàn thành ca": chốt đúng ca đó + ĐỦ CÔNG (giờ chuẩn, không trễ / về sớm), GIỮ giờ máy. Người đó có 1 phiên trong ngày →
-    // áp cho phiên đó; ngày nhiều phiên (vd ngày làm 2 ca) → áp cho ĐÚNG MỘT phiên đang nói tới ca đó (ca đã chốt, hoặc phương án
-    // đầu khi chờ xác nhận), không rõ phiên nào thì để người xem
+    // "Hoàn thành ca": chốt đúng ca đó + ĐỦ CÔNG (giờ chuẩn, không trễ / về sớm), GIỮ giờ máy. "Về sớm thật": chốt đúng ca đó
+    // theo GIỜ MÁY (chotTheoGioMay — trễ / về sớm / giờ làm như phiên tự chốt; thiếu ra thì lấy lần quẹt thêm cuối làm giờ ra).
+    // Người đó có 1 phiên trong ngày → áp cho phiên đó; ngày nhiều phiên (vd ngày làm 2 ca) → áp cho ĐÚNG MỘT phiên đang nói tới
+    // ca đó (ca đã chốt, hoặc phương án đầu khi chờ xác nhận), không rõ phiên nào thì để người xem
     const daApXacNhan = new Set<string>()
     const caCuaPhien = (x: PhienLam) => x.ca?.code ?? (x.phuongAn[0]?.ca.length === 1 ? x.phuongAn[0].ca[0].code : undefined)
     const apXacNhan = (p: PhienLam, empId: string, cungNgay: PhienLam[], ten: string): PhienLam => {
@@ -478,7 +484,7 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
       if (!xn) return p
       const ca = caMau.find(c => c.code === xn.ca)
       if (!ca) {
-        if (p === cungNgay[0]) inRa.push(`  ⚠ ${ten} ${p.ngay}: ca xác nhận ${xn.ca} không thuộc ${CA_SAN_XUAT.length} ca sản xuất — chưa áp`)
+        if (p === cungNgay[0]) inRa.push(`  ⚠ ${ten} ${p.ngay}: ca xác nhận ${xn.ca} không thuộc ${CA_SAN_XUAT.length} ca sản xuất — chưa áp lời "${TEN_KIEU_CHOT[xn.kieu]}"`)
         return p
       }
       if (cungNgay.length !== 1) {
@@ -486,11 +492,17 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
         if (hop.length !== 1) {
           if (p === cungNgay[0]) {
             inRa.push(`  ⚠ ${ten} ${p.ngay}: có ${cungNgay.length} phiên trong ngày, ${hop.length ? `${hop.length} phiên cùng là ${ca.ten}` : `không phiên nào là ${ca.ten}`}`
-              + ' — chưa áp lời xác nhận, cần xem tay')
+              + ` — chưa áp lời "${TEN_KIEU_CHOT[xn.kieu]}", cần xem tay`)
           }
           return p
         }
         if (hop[0] !== p) return p
+      }
+      if (xn.kieu === 've_som') {
+        const kq = chotTheoGioMay(p, ca, xn.loi)
+        if (typeof kq === 'string') { inRa.push(`  ⚠ ${ten} ${p.ngay}: chưa áp lời "về sớm thật" (${ca.ten}) — ${kq}`); return p }
+        daApXacNhan.add(khoa)
+        return kq
       }
       daApXacNhan.add(khoa)
       const may = p.vao != null && p.ra != null ? `vào ${gioVN(p.vao)}, ra ${gioVN(p.ra)}`
@@ -501,13 +513,14 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
         lyDo: `${ca.ten} — ${xn.loi} (tính đủ ca). Máy: ${may}.`,
       }
     }
-    // "Giờ vào thật" (đăng ký mặt giữa ca): KHÔNG chốt ca, phiên vẫn chờ RA; khi chốt thì trễ + phút làm tính từ giờ vào thật
+    // "Giờ vào thật" (đăng ký mặt giữa ca): KHÔNG chốt ca, phiên vẫn chờ RA; khi chốt thì trễ + phút làm tính từ giờ vào thật.
+    // Đi kèm "Về sớm thật" được (trễ tính lại từ giờ vào thật, giữ phút về sớm); kèm "Hoàn thành ca" thì bỏ (đủ công, không trễ)
     const daApGioVao = new Set<string>()
     const apGioVao = (p: PhienLam, empId: string, soPhienTrongNgay: number, ten: string): PhienLam => {
       const khoa = `${empId}|${p.ngay}`
       const xn = GIO_VAO_XAC_NHAN.get(khoa)
       if (!xn) return p
-      if (PHIEN_XAC_NHAN.has(khoa)) { inRa.push(`  ⚠ ${ten} ${p.ngay}: có cả lời "hoàn thành ca" lẫn "giờ vào thật" — dùng lời hoàn thành ca`); return p }
+      if (PHIEN_XAC_NHAN.get(khoa)?.kieu === 'du_ca') { inRa.push(`  ⚠ ${ten} ${p.ngay}: có cả lời "hoàn thành ca" lẫn "giờ vào thật" — dùng lời hoàn thành ca`); return p }
       if (soPhienTrongNgay !== 1 || p.vao == null) {
         inRa.push(`  ⚠ ${ten} ${p.ngay}: ${p.vao == null ? 'phiên không có lượt vào' : `có ${soPhienTrongNgay} phiên trong ngày`} — chưa áp giờ vào thật, cần xem tay`)
         return p
@@ -570,8 +583,8 @@ export async function napMayChamCong(kn: KetNoi, tc: TuyChonNap): Promise<BaoCao
         muon.set(khoaPhien(e.id, p.vao, p.ra), { dong: dongMoi, ten: e.full_name, ma, kip: tenKip, phien: p })
       }
     }
-    for (const k of PHIEN_XAC_NHAN.keys()) {
-      if (!daApXacNhan.has(k) && k.split('|')[1] >= TU) inRa.push(`  ⚠ Lời xác nhận "hoàn thành ca" ${tenXn(k)} chưa áp được (không thấy phiên phù hợp của người đó ngày đó)`)
+    for (const [k, xn] of PHIEN_XAC_NHAN) {
+      if (!daApXacNhan.has(k) && k.split('|')[1] >= TU) inRa.push(`  ⚠ Lời xác nhận "${TEN_KIEU_CHOT[xn.kieu]}" ${tenXn(k)} chưa áp được (không thấy phiên phù hợp của người đó ngày đó)`)
     }
     if (daApXacNhan.size) inRa.push(`  ✔ Đã áp lời xác nhận từng người: ${[...daApXacNhan].map(tenXn).join(', ')}`)
     for (const k of GIO_VAO_XAC_NHAN.keys()) {

@@ -19,7 +19,7 @@ import stockInService from '@erp/services/wms/stockInService'
 import stockOutService from '@erp/services/wms/stockOutService'
 import transferService, { type InterFacilityTransfer } from '@erp/services/wms/transferService'
 import { supabase } from '@erp/lib/supabase'
-import { useKeliScale } from '@erp/hooks/useKeliScale'
+import { useScale } from '@/scale/ScaleProvider'
 import { dealWmsService } from '@erp/services/b2b/dealWmsService'
 import type { ActiveDealForStockIn } from '@erp/services/b2b/dealWmsService'
 import { salesOrderService } from '@erp/services/sales/salesOrderService'
@@ -72,8 +72,8 @@ export default function WeighingPage() {
   const { ticketId } = useParams()
   const { operator } = useAuthStore()
   const { facility: currentFacility, error: facilityError } = useCurrentFacility()
-  // useKeliScale: thử cấu hình đã lưu trước + chặn dò trùng (fix kẹt "Chưa kết nối" ở TL 1200/8/None/1)
-  const scale = useKeliScale()
+  // Kết nối đầu cân DÙNG CHUNG cả app (ScaleProvider) — chuyển trang không đóng/dò lại cổng COM.
+  const scale = useScale()
 
   // Ticket state
   const [ticket, setTicket] = useState<WeighbridgeTicket | null>(null)

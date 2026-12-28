@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Card, Button, Typography, Space, Input, Select, InputNumber, Switch,
@@ -11,7 +11,7 @@ import {
   RightOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '@/stores/authStore'
-import { useKeliScale } from '@erp/hooks/useKeliScale'
+import { useScale } from '@/scale/ScaleProvider'
 
 const { Title, Text } = Typography
 const PRIMARY = '#1B4D3E'
@@ -21,27 +21,34 @@ const PRIMARY = '#1B4D3E'
 // ============================================================================
 
 const BAUD_RATES = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200]
-const PARITY_OPTIONS = [
-  { value: 'none', label: 'Không' },
-  { value: 'even', label: 'Even' },
-  { value: 'odd', label: 'Odd' },
-]
+type Parity = 'none' | 'even' | 'odd'
+const PARITY_LABEL: Record<Parity, string> = { none: 'None', even: 'Even', odd: 'Odd' }
+const PARITY_OPTIONS = (['none', 'even', 'odd'] as Parity[]).map(p => ({ value: p, label: PARITY_LABEL[p] }))
 const DATA_BITS = [7, 8]
 const STOP_BITS = [1, 2]
+
+// Thông số đầu cân hay gặp — MỖI NÚT LÀ ĐỦ 4 THÔNG SỐ (bản cũ chỉ đặt baud, tô sáng theo baud nên
+// 3 nút cùng sáng; nút "XK3118T1-A3 (Huy Anh)" đặt 2400 trong khi cân PĐ/TL thật là 9600).
+// Bấm là LƯU NGAY qua scale.setConfig() — cùng một chỗ lưu với bộ kết nối, không còn form riêng.
+// Thông số cân xe PĐ/TL đã kiểm trên máy thật: xem FACILITY_DEFAULT_CONFIG trong useKeliScale.ts.
+type ScaleCfg = { baudRate: number; dataBits: number; parity: Parity; stopBits: number }
+const SCALE_PRESETS: Array<ScaleCfg & { models: string; note?: string }> = [
+  { baudRate: 9600, dataBits: 8, parity: 'none', stopBits: 1, models: 'XK3118K8 · XK3118T-A3 · D2008FA', note: 'Cân xe Phong Điền và Tân Lâm' },
+  { baudRate: 9600, dataBits: 8, parity: 'even', stopBits: 1, models: 'XK3190-A9 · A9+ · QS-D' },
+  { baudRate: 2400, dataBits: 8, parity: 'none', stopBits: 1, models: 'XK3190-A12 · XK3118T1 đời cũ' },
+  { baudRate: 4800, dataBits: 8, parity: 'none', stopBits: 1, models: 'XK3190-A12E' },
+]
+function cfgText(c: { baudRate: number; dataBits: number; parity: string; stopBits: number }): string {
+  return `${c.baudRate} / ${c.dataBits} / ${PARITY_LABEL[c.parity as Parity] ?? c.parity} / ${c.stopBits}`
+}
+function sameCfg(a: ScaleCfg, b: { baudRate: number; dataBits: number; parity: string; stopBits: number }): boolean {
+  return a.baudRate === b.baudRate && a.dataBits === b.dataBits && a.parity === b.parity && a.stopBits === b.stopBits
+}
 
 const PAPER_OPTIONS = [
   { value: 'a4', label: 'A4 (210mm)' },
   { value: '80mm', label: 'Nhiệt 80mm (K200L)' },
   { value: '58mm', label: 'Nhiệt 58mm (XP-58)' },
-]
-
-const KELI_MODELS = [
-  { label: 'XK3118T1-A3 (Huy Anh)', baudRate: 2400 },
-  { label: 'XK3118K8 (Quảng Trị)', baudRate: 9600 },
-  { label: 'D2008FA', baudRate: 9600 },
-  { label: 'XK3190-A9', baudRate: 9600 },
-  { label: 'XK3190-A12', baudRate: 2400 },
-  { label: 'Tùy chỉnh', baudRate: 0 },
 ]
 
 const DEFAULT_CAMERAS = [
@@ -59,15 +66,36 @@ const PROXY_PORT = 3456
 export default function SettingsPage() {
   const navigate = useNavigate()
   const { operator } = useAuthStore()
-  const scale = useKeliScale()
+  const scale = useScale()
 
-  // ── Scale config ──
-  const [scaleConfig, setScaleConfig] = useState(() => {
-    try {
-      const saved = localStorage.getItem('keli_scale_config')
-      return saved ? JSON.parse(saved) : { baudRate: 2400, dataBits: 8, stopBits: 1, parity: 'none' }
-    } catch { return { baudRate: 2400, dataBits: 8, stopBits: 1, parity: 'none' } }
-  })
+  // ── Đầu cân: KHÔNG còn form riêng. Mọi chỗ đọc/ghi thông số đi qua scale.config / scale.setConfig
+  // (một nguồn với bộ kết nối). Bản cũ giữ state riêng, mặc định 2400, nút Lưu ghi thẳng localStorage
+  // → máy tự dò ra 9600 lúc kết nối thì ghi đè, mở lại thấy "không lưu được" (PĐ báo 28/12/2026).
+  const cfgNow = cfgText(scale.config)
+  // Thông số người dùng vừa chọn — để báo khi máy tự dò ra thông số KHÁC (rồi lưu thông số dò được).
+  const userPickRef = useRef<string | null>(null)
+  const [autoNote, setAutoNote] = useState<string | null>(null)
+  useEffect(() => {
+    if (userPickRef.current && cfgNow !== userPickRef.current) {
+      setAutoNote(`Máy tự dò ra thông số ${cfgNow} (khác ${userPickRef.current} đã chọn) và đã lưu thông số dò được.`)
+      userPickRef.current = null
+    }
+  }, [cfgNow])
+  // Thông số lúc MỞ cổng — đổi thông số khi đang nối thì phải nối lại mới có tác dụng.
+  const [openedWith, setOpenedWith] = useState<string | null>(null)
+  useEffect(() => {
+    setOpenedWith(scale.connected ? cfgNow : null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scale.connected])
+  // Số cổng Chrome đang nhớ cho trang này — ≥ 2 cổng là dấu hiệu dễ nối nhầm cổng.
+  const [grantedPorts, setGrantedPorts] = useState(0)
+  useEffect(() => {
+    let alive = true
+    ;(navigator as any).serial?.getPorts?.()
+      .then((ps: any[]) => { if (alive) setGrantedPorts(ps.length) })
+      .catch(() => { /* ignore */ })
+    return () => { alive = false }
+  }, [scale.connected, scale.connecting])
 
   // ── Camera config ──
   const [cameras, setCameras] = useState(() => {
@@ -123,12 +151,32 @@ export default function SettingsPage() {
     }
   }
 
-  // ── Save handlers ──
-  function saveScaleConfig() {
-    localStorage.setItem('keli_scale_config', JSON.stringify(scaleConfig))
-    message.success('Đã lưu cấu hình cân')
+  // ── Đầu cân ──
+  function pickScaleConfig(partial: Partial<ScaleCfg>) {
+    const next = { ...scale.config, ...partial }
+    userPickRef.current = cfgText(next)
+    setAutoNote(null)
+    scale.setConfig({ ...partial, flowControl: 'none' })
+    message.success(
+      scale.connected
+        ? `Đã lưu thông số ${cfgText(next)} — bấm Ngắt kết nối rồi Kết nối lại để dùng thông số mới`
+        : `Đã lưu thông số ${cfgText(next)}`,
+    )
   }
 
+  async function connectScale() {
+    setAutoNote(null)
+    const ok = await scale.connect()
+    if (ok) message.success('Đã kết nối cân')
+  }
+
+  async function forgetPorts() {
+    await scale.forgetSavedPort()
+    setGrantedPorts(0)
+    message.success('Đã quên cổng — bấm "Kết nối cổng COM" để chọn lại. Thông số đầu cân vẫn giữ.')
+  }
+
+  // ── Save handlers ──
   function saveCameraConfig() {
     const toSave = cameras.map(c => ({ key: c.key, config: c.config }))
     localStorage.setItem('wb_camera_config', JSON.stringify(toSave))
@@ -151,13 +199,6 @@ export default function SettingsPage() {
       next[index] = { ...next[index], config: { ...next[index].config, [field]: value } }
       return next
     })
-  }
-
-  function selectModel(modelLabel: string) {
-    const model = KELI_MODELS.find(m => m.label === modelLabel)
-    if (model && model.baudRate > 0) {
-      setScaleConfig((prev: any) => ({ ...prev, baudRate: model.baudRate }))
-    }
   }
 
   async function testCamera(cam: any) {
@@ -205,32 +246,111 @@ export default function SettingsPage() {
           {/* ================================================================ */}
           <Card
             title={<Space><WifiOutlined style={{ color: PRIMARY }} /> <Text strong>Cân điện tử (Keli)</Text></Space>}
-            extra={<Button type="primary" icon={<SaveOutlined />} onClick={saveScaleConfig} style={{ background: PRIMARY, borderColor: PRIMARY }}>Lưu</Button>}
             style={{ borderRadius: 12 }}
           >
-            <div style={{ marginBottom: 16 }}>
-              <Text type="secondary" style={{ fontSize: 12 }}>Chọn đời cân nhanh:</Text>
-              <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-                {KELI_MODELS.map(m => (
-                  <Button
-                    key={m.label}
-                    size="small"
-                    type={scaleConfig.baudRate === m.baudRate && m.baudRate > 0 ? 'primary' : 'default'}
-                    onClick={() => selectModel(m.label)}
-                    style={scaleConfig.baudRate === m.baudRate && m.baudRate > 0 ? { background: PRIMARY, borderColor: PRIMARY } : {}}
-                  >
-                    {m.label}
-                  </Button>
-                ))}
-              </div>
+            {!scale.supported && (
+              <Alert type="error" showIcon style={{ borderRadius: 8, marginBottom: 12 }}
+                message="Trình duyệt này không đọc được cổng COM"
+                description="Dùng Chrome hoặc Edge (bản 89 trở lên) trên máy trạm cân." />
+            )}
+
+            {/* Trạng thái + thông số đang lưu — đọc thẳng từ kết nối chung, không phải form riêng */}
+            <div style={{
+              display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 16px',
+              padding: '10px 14px', borderRadius: 8,
+              background: scale.connected ? '#F0FDF4' : scale.connecting ? '#EFF6FF' : '#FEF2F2',
+              border: `1px solid ${scale.connected ? '#BBF7D0' : scale.connecting ? '#BFDBFE' : '#FECACA'}`,
+            }}>
+              <Text strong style={{ color: scale.connected ? '#15803D' : scale.connecting ? '#1D4ED8' : '#DC2626' }}>
+                {scale.connected ? '● Đã kết nối' : scale.connecting ? '◌ Đang kết nối…' : '○ Chưa kết nối'}
+              </Text>
+              {scale.connected && (
+                <Text strong style={{ fontFamily: 'monospace', fontSize: 16 }}>
+                  {scale.liveWeight ? `${scale.liveWeight.weight.toLocaleString('vi-VN')} kg` : 'đang đọc…'}
+                </Text>
+              )}
+              <Text type="secondary" style={{ fontSize: 13 }}>
+                Thông số đã lưu trên máy này: <Text strong>{cfgNow}</Text>
+              </Text>
             </div>
 
-            <Row gutter={[16, 16]}>
+            {scale.error && (
+              <Alert type={scale.connecting ? 'info' : 'warning'} showIcon style={{ marginTop: 10, borderRadius: 8 }} message={scale.error} />
+            )}
+            {autoNote && (
+              <Alert type="info" showIcon closable onClose={() => setAutoNote(null)} style={{ marginTop: 10, borderRadius: 8 }} message={autoNote} />
+            )}
+            {scale.connected && openedWith && openedWith !== cfgNow && (
+              <Alert type="warning" showIcon style={{ marginTop: 10, borderRadius: 8 }}
+                message={`Cân đang chạy bằng ${openedWith}. Bấm Ngắt kết nối rồi Kết nối lại để dùng ${cfgNow}.`} />
+            )}
+
+            {/* Kết nối cổng COM */}
+            <div style={{ marginTop: 12 }}>
+              {scale.connected ? (
+                <Button danger icon={<DisconnectOutlined />} onClick={() => scale.disconnect()}>Ngắt kết nối</Button>
+              ) : (
+                <Space direction="vertical" style={{ width: '100%' }} size={8}>
+                  <Button type="primary" size="large" block
+                    style={{ background: PRIMARY, height: 48, fontSize: 15, fontWeight: 600, borderRadius: 8 }}
+                    icon={<WifiOutlined />}
+                    // loading đã chặn bấm; KHÔNG thêm disabled kẻo chữ mờ không đọc được.
+                    loading={scale.connecting}
+                    disabled={!scale.supported}
+                    onClick={connectScale}
+                  >
+                    {scale.connecting ? 'Đang kết nối / dò thông số — đợi (tối đa khoảng 1 phút)' : 'Kết nối cổng COM (chọn cổng cân)'}
+                  </Button>
+                  {scale.connecting ? (
+                    <Button block size="small" onClick={() => scale.disconnect()}>
+                      Dừng dò (để chọn lại cổng)
+                    </Button>
+                  ) : (
+                    <Button block size="small" icon={<ReloadOutlined />} onClick={forgetPorts}>
+                      Quên cổng đã lưu (khi đổi cáp / cổng USB) — vẫn giữ thông số
+                    </Button>
+                  )}
+                </Space>
+              )}
+              {grantedPorts > 1 && !scale.connected && !scale.connecting && (
+                <Alert type="warning" showIcon style={{ marginTop: 10, borderRadius: 8 }}
+                  message={`Chrome đang nhớ ${grantedPorts} cổng COM cho trang này`}
+                  description='Cân có thể nối nhầm cổng. Bấm "Quên cổng đã lưu", rồi "Kết nối cổng COM" và chọn đúng cổng của đầu cân.' />
+              )}
+            </div>
+
+            {/* Thông số đầu cân — chọn là lưu ngay qua scale.setConfig */}
+            <Divider style={{ margin: '16px 0 12px' }} />
+            <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>
+              Bấm "Kết nối" là app thử thông số đã lưu trước, sai thì tự dò rồi lưu thông số đúng. Chỉ chọn tay
+              khi biết chắc thông số đầu cân. <b>Chọn là lưu ngay</b>, không cần bấm Lưu.
+            </Text>
+            <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+              {SCALE_PRESETS.map(p => {
+                const on = sameCfg(p, scale.config)
+                return (
+                  <Button
+                    key={cfgText(p)}
+                    type={on ? 'primary' : 'default'}
+                    onClick={() => pickScaleConfig({ baudRate: p.baudRate, dataBits: p.dataBits, parity: p.parity, stopBits: p.stopBits })}
+                    style={{ height: 'auto', padding: '6px 12px', textAlign: 'left', ...(on ? { background: PRIMARY, borderColor: PRIMARY } : {}) }}
+                  >
+                    <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', lineHeight: 1.35 }}>
+                      <span style={{ fontWeight: 600 }}>{cfgText(p)}</span>
+                      <span style={{ fontSize: 11, opacity: 0.85 }}>{p.models}</span>
+                      {p.note && <span style={{ fontSize: 11, opacity: 0.85 }}>{p.note}</span>}
+                    </span>
+                  </Button>
+                )
+              })}
+            </div>
+
+            <Row gutter={[16, 16]} style={{ marginTop: 12 }}>
               <Col xs={12} sm={6}>
                 <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>Baud Rate</Text>
                 <Select
-                  value={scaleConfig.baudRate}
-                  onChange={v => setScaleConfig((p: any) => ({ ...p, baudRate: v }))}
+                  value={scale.config.baudRate}
+                  onChange={v => pickScaleConfig({ baudRate: v })}
                   options={BAUD_RATES.map(b => ({ value: b, label: `${b}` }))}
                   style={{ width: '100%' }}
                 />
@@ -238,17 +358,17 @@ export default function SettingsPage() {
               <Col xs={12} sm={6}>
                 <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>Data Bits</Text>
                 <Select
-                  value={scaleConfig.dataBits}
-                  onChange={v => setScaleConfig((p: any) => ({ ...p, dataBits: v }))}
-                  options={DATA_BITS.map(b => ({ value: b, label: `${b}${b === 8 ? ' (mặc định)' : ''}` }))}
+                  value={scale.config.dataBits}
+                  onChange={v => pickScaleConfig({ dataBits: v })}
+                  options={DATA_BITS.map(b => ({ value: b, label: `${b}` }))}
                   style={{ width: '100%' }}
                 />
               </Col>
               <Col xs={12} sm={6}>
                 <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>Parity</Text>
                 <Select
-                  value={scaleConfig.parity}
-                  onChange={v => setScaleConfig((p: any) => ({ ...p, parity: v }))}
+                  value={scale.config.parity}
+                  onChange={v => pickScaleConfig({ parity: v as Parity })}
                   options={PARITY_OPTIONS}
                   style={{ width: '100%' }}
                 />
@@ -256,43 +376,13 @@ export default function SettingsPage() {
               <Col xs={12} sm={6}>
                 <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>Stop Bits</Text>
                 <Select
-                  value={scaleConfig.stopBits}
-                  onChange={v => setScaleConfig((p: any) => ({ ...p, stopBits: v }))}
-                  options={STOP_BITS.map(b => ({ value: b, label: `${b}${b === 1 ? ' (mặc định)' : ''}` }))}
+                  value={scale.config.stopBits}
+                  onChange={v => pickScaleConfig({ stopBits: v })}
+                  options={STOP_BITS.map(b => ({ value: b, label: `${b}` }))}
                   style={{ width: '100%' }}
                 />
               </Col>
             </Row>
-
-            {/* Kết nối cổng COM */}
-            <div style={{ marginTop: 16 }}>
-              {scale.connected ? (
-                <Alert type="success" showIcon style={{ borderRadius: 8, marginBottom: 12 }}
-                  message={<span>Đã kết nối cân — <strong style={{ fontFamily: 'monospace' }}>{scale.liveWeight ? `${scale.liveWeight.weight.toLocaleString()} kg` : 'đang đọc...'}</strong></span>}
-                  action={<Button size="small" danger onClick={() => scale.disconnect()}>Ngắt kết nối</Button>}
-                />
-              ) : (
-                <Space direction="vertical" style={{ width: '100%' }} size={8}>
-                  <Button type="primary" size="large" block
-                    style={{ background: PRIMARY, height: 48, fontSize: 15, fontWeight: 600, borderRadius: 8 }}
-                    icon={<WifiOutlined />}
-                    onClick={() => scale.connect()}
-                  >
-                    Kết nối cổng COM (chọn cổng cân)
-                  </Button>
-                  {/* Nút "Quên cổng" — dùng khi đổi máy / đổi cổng USB / cổng cũ
-                      vẫn được Chrome nhớ permission nhưng không còn physical kết nối */}
-                  <Button block size="small"
-                    onClick={async () => {
-                      await scale.forgetSavedPort()
-                      message.success('Đã quên cổng đã lưu — bấm "Kết nối cổng COM" để chọn lại')
-                    }}
-                  >
-                    🔄 Quên cổng đã lưu + chọn lại (khi đổi cổng USB)
-                  </Button>
-                </Space>
-              )}
-            </div>
 
             <Alert
               type="info"
@@ -301,11 +391,12 @@ export default function SettingsPage() {
               message="Hướng dẫn"
               description={
                 <div style={{ fontSize: 12 }}>
-                  <div>1. Cắm cáp USB-to-RS232 từ đầu cân vào máy tính</div>
-                  <div>2. Chọn đúng đời cân ở trên (vd Quảng Trị = <strong>XK3118K8</strong>)</div>
-                  <div>3. Nhấn <strong>"Kết nối cổng COM"</strong> → chọn đúng cổng COM trong dialog</div>
-                  <div>4. Nếu lỗi "Failed to open" → bấm <strong>"Quên cổng đã lưu"</strong> rồi kết nối lại</div>
-                  <div>5. Dùng Chrome hoặc Edge (Web Serial API)</div>
+                  <div>1. Cắm cáp USB-to-RS232 từ đầu cân vào máy tính.</div>
+                  <div>2. Bấm <strong>"Kết nối cổng COM"</strong> → chọn cổng của đầu cân. App thử thông số đã lưu, sai thì tự dò rồi lưu lại (cân xe Phong Điền, Tân Lâm: <strong>9600 / 8 / None / 1</strong>).</div>
+                  <div>3. Thấy số cân nhảy là xong — lần sau mở app tự nối lại, không phải chọn cổng nữa.</div>
+                  <div>4. Báo "Không mở được cổng COM" → tắt phần mềm cân khác đang giữ cổng (CanOto…), đóng tab app cân thứ hai nếu có, hoặc rút cáp cắm lại rồi thử lại.</div>
+                  <div>5. Đổi cáp / cổng USB → bấm <strong>"Quên cổng đã lưu"</strong> rồi Kết nối chọn lại cổng (thông số vẫn giữ).</div>
+                  <div>6. Dùng Chrome hoặc Edge, và chỉ mở <strong>một</strong> tab app cân — hai tab tranh nhau một cổng COM.</div>
                 </div>
               }
             />

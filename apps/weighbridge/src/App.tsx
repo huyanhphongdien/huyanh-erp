@@ -6,6 +6,7 @@ import WeighingPage from '@/pages/WeighingPage'
 import PrintPage from '@/pages/PrintPage'
 import SettingsPage from '@/pages/SettingsPage'
 import DrcLookupAdminPage from '@/pages/DrcLookupAdminPage'
+import { ScaleProvider } from '@/scale/ScaleProvider'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const operator = useAuthStore((s) => s.operator)
@@ -16,6 +17,8 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 export default function App() {
   return (
     <BrowserRouter>
+      {/* Đầu cân khởi tạo MỘT lần ở đây, mọi trang dùng chung — xem ScaleProvider. */}
+      <ScaleProvider>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route
@@ -68,6 +71,7 @@ export default function App() {
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </ScaleProvider>
     </BrowserRouter>
   )
 }

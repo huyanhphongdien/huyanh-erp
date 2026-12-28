@@ -77,9 +77,10 @@ export interface KeliScaleOptions {
    */
   useFacilityDefaults?: boolean
   /**
-   * Thông số ƯU TIÊN của chính đầu cân này (khi useFacilityDefaults=false). App Cân mủ lẻ
-   * truyền 9600/7/None/1 (XK3118T1 cân bàn) → nối THẲNG, khỏi dò; auto-detect cũng thử nó
-   * TRƯỚC. localStorage (đã dò đúng lần trước) vẫn ưu tiên hơn nếu có.
+   * Thông số ƯU TIÊN của chính đầu cân này. App Cân mủ lẻ truyền 9600/7/None/1 (XK3118T1 cân bàn,
+   * useFacilityDefaults=false) → nối THẲNG, khỏi dò; auto-detect cũng thử nó TRƯỚC. App cân xe truyền
+   * facilityScaleConfig(mã nhà máy) để vẫn đúng khi build thiếu VITE_FACILITY_CODE (bản PĐ).
+   * localStorage (đã dò đúng lần trước) vẫn ưu tiên hơn nếu có.
    */
   defaultConfig?: KeliScaleConfig
   /**
@@ -113,11 +114,13 @@ export interface UseKeliScaleReturn {
   checkStatus: () => Promise<boolean>
   /** Error message if any */
   error: string | null
+  /** Đang kết nối / dò thông số / tự nối lại — lúc này bấm connect() sẽ bị bỏ qua, UI nên khoá nút. */
+  connecting: boolean
   /** Scale config */
   config: KeliScaleConfig
   /** Update config */
   setConfig: (config: Partial<KeliScaleConfig>) => void
-  /** Quên tất cả port đã grant permission + clear localStorage saved config */
+  /** Quên mọi cổng đã cấp quyền + cờ tự nối lại + cổng đã nhớ. GIỮ thông số đầu cân (xem forgetSavedPort). */
   forgetSavedPort: () => Promise<void>
 }
 
@@ -152,6 +155,15 @@ function getFacilityCode(): string {
 function getFacilityDefaultConfig(useFacilityDefaults = true): KeliScaleConfig | null {
   if (!useFacilityDefaults) return null
   return FACILITY_DEFAULT_CONFIG[getFacilityCode()] || null
+}
+/**
+ * Thông số đầu cân XE đã kiểm của một nhà máy theo MÃ (null nếu chưa có). Để app cân xe truyền vào
+ * `defaultConfig` khi build THIẾU VITE_FACILITY_CODE — bản PĐ trên Vercel thiếu biến này (kiểm bundle
+ * 28/12/2026) nên hook không biết nhà máy, mặc định generic 9600/8/Even/1. Trả về CHÍNH object trong
+ * bảng (identity ổn định, không churn deps của hook).
+ */
+export function facilityScaleConfig(code: string | null | undefined): KeliScaleConfig | null {
+  return FACILITY_DEFAULT_CONFIG[String(code || '').toUpperCase()] || null
 }
 
 // Nhà máy KHÓA cấu hình cân — LUÔN dùng thông số CỐ ĐỊNH, KHÔNG tự dò (auto-detect
@@ -227,6 +239,27 @@ function cfgKey(ns: string): string { return `${ns}_config` }
 // Nếu user chưa từng kết nối thành công → KHÔNG auto-reconnect (tránh spam DOMException
 // trên cổng cũ đã grant nhưng disconnected).
 function lastOkKey(ns: string): string { return `${ns}_last_success` }
+
+// CỔNG ĐÃ RA SỐ lần trước — nhớ theo mã USB (vendor/product id) vì Web Serial không cho biết tên
+// COM. Lý do (PĐ báo "không lưu được cấu hình cân" 28/12/2026): máy trạm từng cấp quyền ≥ 2 cổng
+// (vd COM1 sẵn trên bo mạch + cổng USB của cân) thì bản cũ tự nối lại vào getPorts()[0] — có thể là
+// cổng CÂM → dò ~80 giây, mở được cổng câm, watchdog đóng, lặp "mất kết nối" mãi; bấm "Kết nối" lại
+// bị bỏ qua vì đang dò. Cổng chỉ được NHỚ khi đã RA SỐ (mở được chưa đủ — cổng câm cũng mở được).
+// Cổng sẵn trên bo mạch không có mã USB → nhớ thành {} (khớp mọi cổng không mã USB).
+function portKey(ns: string): string { return `${ns}_port` }
+type PortInfo = { usbVendorId?: number; usbProductId?: number }
+function portInfoOf(port: SerialPort): PortInfo {
+  try {
+    const i = port?.getInfo?.() || {}
+    return { usbVendorId: i.usbVendorId, usbProductId: i.usbProductId }
+  } catch { return {} }
+}
+function readRememberedPort(ns: string): PortInfo | null {
+  try { const s = localStorage.getItem(portKey(ns)); return s ? JSON.parse(s) : null } catch { return null }
+}
+function samePortInfo(a: PortInfo, b: PortInfo): boolean {
+  return (a.usbVendorId ?? null) === (b.usbVendorId ?? null) && (a.usbProductId ?? null) === (b.usbProductId ?? null)
+}
 
 // ============================================================================
 // PARSER — Parse Keli output formats (text + binary)
@@ -469,7 +502,10 @@ async function sendCommand(port: SerialPort, cmd: string): Promise<void> {
 async function tryConfigOnPort(
   port: SerialPort,
   cfg: { baudRate: number; parity: ParityType; dataBits?: number; stopBits?: number },
-  timeoutMs = 4000
+  timeoutMs = 4000,
+  // false = CHỈ NGHE, không gửi lệnh hỏi số — dùng khi nghe thử các cổng chưa chắc là đầu cân
+  // (đừng gửi chuỗi lệnh vào một thiết bị khác cắm cổng COM). Đầu cân PĐ/TL tự phát số liên tục.
+  sendQuery = true,
 ): Promise<'ok' | 'parity' | 'no_data' | 'garbled' | 'error' | 'cannot_open'> {
   // Cổng còn đang mở (lần thử trước chưa đóng hẳn) → ĐÓNG trước khi mở lại. Nếu không,
   // port.open() ném InvalidStateError "port is already open" → autoDetect tưởng sai config,
@@ -518,8 +554,10 @@ async function tryConfigOnPort(
     }
 
     // Send query commands to wake up indicators in command mode (D2008FA)
-    for (const cmd of QUERY_COMMANDS) {
-      try { await sendCommand(port, cmd) } catch { /* ignore */ }
+    if (sendQuery) {
+      for (const cmd of QUERY_COMMANDS) {
+        try { await sendCommand(port, cmd) } catch { /* ignore */ }
+      }
     }
 
     const reader = port.readable.getReader()
@@ -634,6 +672,21 @@ export function useKeliScale(options?: KeliScaleOptions): UseKeliScaleReturn {
   const needsRedetectRef = useRef(false)
   // Ref trỏ tới scheduleReconnect (tránh phụ thuộc vòng giữa read-loop và reconnect).
   const scheduleRef = useRef<(delayMs?: number) => void>(() => {})
+  // Cờ "đang kết nối/dò" cho UI — đi CÙNG connectingRef (ref để chặn trùng tức thời, state để vẽ).
+  const [connecting, setConnecting] = useState(false)
+  const setBusy = useCallback((v: boolean) => { connectingRef.current = v; setConnecting(v) }, [])
+  // Cổng đã RA SỐ trong phiên này (tự nối lại sau khi rớt dùng lại đúng cổng này).
+  const lastGoodPortRef = useRef<SerialPort | null>(null)
+  // Kết nối hiện tại đã ra số chưa → chỉ ghi nhớ cổng 1 lần / kết nối.
+  const portProvenRef = useRef(false)
+
+  // Cổng vừa ra số hợp lệ → nhớ lại (phiên này + localStorage cho lần mở app sau).
+  const rememberGoodPort = useCallback((port: SerialPort) => {
+    if (portProvenRef.current) return
+    portProvenRef.current = true
+    lastGoodPortRef.current = port
+    try { localStorage.setItem(portKey(ns), JSON.stringify(portInfoOf(port))) } catch { /* ignore */ }
+  }, [ns])
 
   // Save config
   const setConfig = useCallback((partial: Partial<KeliScaleConfig>) => {
@@ -705,6 +758,7 @@ export function useKeliScale(options?: KeliScaleOptions): UseKeliScaleReturn {
                   console.log(`[KeliScale] ✅ Weight: ${reading.weight} ${reading.unit} | Stable: ${reading.stable} | Line: ${JSON.stringify(line)}`)
                   setLiveWeight(reading)
                   lastDataAtRef.current = Date.now()
+                  rememberGoodPort(port)
                   textParsed = true
                 } else {
                   console.warn(`[KeliScale] ❌ Cannot parse text: ${JSON.stringify(line)}`)
@@ -721,6 +775,7 @@ export function useKeliScale(options?: KeliScaleOptions): UseKeliScaleReturn {
                 console.log(`[KeliScale] ✅ Binary weight: ${reading.weight} ${reading.unit}`)
                 setLiveWeight(reading)
                 lastDataAtRef.current = Date.now()
+                rememberGoodPort(port)
               }
             }
           }
@@ -768,7 +823,7 @@ export function useKeliScale(options?: KeliScaleOptions): UseKeliScaleReturn {
     } finally {
       readingRef.current = false
     }
-  }, [weightScale, snapKg])
+  }, [weightScale, snapKg, rememberGoodPort])
 
   // --------------------------------------------------------------------------
   // AUTO-DETECT — Try different configs to find the right one
@@ -852,6 +907,37 @@ export function useKeliScale(options?: KeliScaleOptions): UseKeliScaleReturn {
     return null
   }, [ns, useFacDefaults, defaultCfg])
 
+  /**
+   * Chọn cổng để TỰ nối lại (không hỏi người dùng). Thứ tự:
+   *   1. cổng đã ra số trong phiên này (rớt giữa chừng → nối lại đúng cổng đó);
+   *   2. chỉ có 1 cổng → cổng đó;
+   *   3. đúng MỘT cổng khớp cổng đã nhớ (mã USB) → cổng đó;
+   *   4. còn mập mờ (≥ 2 cổng, chưa nhớ / nhớ khớp nhiều cổng) → NGHE thử từng cổng (tối đa 4) bằng
+   *      thông số đã lưu, KHÔNG gửi lệnh; cổng nào ra số thì chọn;
+   *   5. không cổng nào ra số → cổng ưu tiên đầu danh sách (như bản cũ: getPorts()[0]).
+   * Trả null nếu người dùng bấm Ngắt giữa chừng.
+   */
+  const pickAutoPort = useCallback(async (ports: SerialPort[]): Promise<SerialPort | null> => {
+    if (!ports.length) return null
+    const lastGood = lastGoodPortRef.current
+    if (lastGood && ports.includes(lastGood)) return lastGood
+    if (ports.length === 1) return ports[0]
+    const remembered = readRememberedPort(ns)
+    const matches = remembered ? ports.filter(p => samePortInfo(portInfoOf(p), remembered)) : []
+    if (matches.length === 1) return matches[0]
+    const ordered = [...matches, ...ports.filter(p => !matches.includes(p))].slice(0, 4)
+    const cfg = readSavedConfig(ns, useFacDefaults, defaultCfg)
+    console.log(`[KeliScale] Có ${ports.length} cổng đã cấp quyền — nghe thử từng cổng (${cfg.baudRate}/${cfg.dataBits}/${cfg.parity}/${cfg.stopBits}, không gửi lệnh)`)
+    for (const p of ordered) {
+      if (manualDisconnectRef.current) return null
+      const r = await tryConfigOnPort(p, cfg, 2500, false)
+      console.log(`[KeliScale] Nghe thử cổng ${JSON.stringify(portInfoOf(p))} → ${r}`)
+      if (r === 'ok') return p
+      await new Promise(res => setTimeout(res, 300))
+    }
+    return ordered[0]
+  }, [ns, useFacDefaults, defaultCfg])
+
   // --------------------------------------------------------------------------
   // CONNECT — Open browser serial port picker
   // --------------------------------------------------------------------------
@@ -880,6 +966,8 @@ export function useKeliScale(options?: KeliScaleOptions): UseKeliScaleReturn {
       })
 
       portRef.current = port
+      // Cổng này chưa ra số trong lần mở này → read-loop sẽ nhớ cổng khi có số đầu tiên.
+      portProvenRef.current = false
       setConnected(true)
       setError(null)
       fatalErrorRef.current = false
@@ -918,7 +1006,7 @@ export function useKeliScale(options?: KeliScaleOptions): UseKeliScaleReturn {
       console.log('[KeliScale] Đang kết nối/dò cấu hình — bỏ qua yêu cầu trùng')
       return false
     }
-    connectingRef.current = true
+    setBusy(true)
 
     try {
       setError(null)
@@ -1014,9 +1102,9 @@ export function useKeliScale(options?: KeliScaleOptions): UseKeliScaleReturn {
       setConnected(false)
       return false
     } finally {
-      connectingRef.current = false
+      setBusy(false)
     }
-  }, [supported, config, connectWithConfig, autoDetect, ns, useFacDefaults])
+  }, [supported, config, connectWithConfig, autoDetect, ns, useFacDefaults, setBusy])
 
   // --------------------------------------------------------------------------
   // TỰ KẾT NỐI LẠI khi rớt giữa chừng + WATCHDOG "cổng mở nhưng câm"
@@ -1031,11 +1119,13 @@ export function useKeliScale(options?: KeliScaleOptions): UseKeliScaleReturn {
     })()
     if (!everConnected) return false
 
-    connectingRef.current = true
+    setBusy(true)
     try {
       const ports = await (navigator as any).serial.getPorts()
       if (!ports.length) return false
-      const port = ports[0]
+      // Đúng cổng đã ra số (không còn mặc định getPorts()[0] — xem pickAutoPort).
+      const port = await pickAutoPort(ports)
+      if (!port) return false
 
       // Rớt do SAI CẤU HÌNH (ParityError / đọc rác liên tục) → DÒ LẠI cả danh sách, tìm đúng
       // rồi LƯU (self-heal). Không có nhánh này thì nối lại đúng config sai → lặp Parity vô tận
@@ -1059,9 +1149,9 @@ export function useKeliScale(options?: KeliScaleOptions): UseKeliScaleReturn {
     } catch {
       return false
     } finally {
-      connectingRef.current = false
+      setBusy(false)
     }
-  }, [supported, connectWithConfig, autoDetect, ns, useFacDefaults, defaultCfg])
+  }, [supported, connectWithConfig, autoDetect, pickAutoPort, ns, useFacDefaults, defaultCfg, setBusy])
 
   const scheduleReconnect = useCallback((delayMs?: number) => {
     if (manualDisconnectRef.current) return
@@ -1228,11 +1318,13 @@ export function useKeliScale(options?: KeliScaleOptions): UseKeliScaleReturn {
         console.log('[KeliScale] Bỏ qua auto-reconnect — chưa có kết nối thành công trước đây. User cần bấm "Kết nối cổng COM".')
         return
       }
-      connectingRef.current = true
+      setBusy(true)
       try {
         const ports = await (navigator as any).serial.getPorts()
         if (ports.length > 0 && !portRef.current && !fatalErrorRef.current) {
-          const port = ports[0]
+          // Đúng cổng đã ra số lần trước (≥ 2 cổng thì nghe thử) — không còn mặc định ports[0].
+          const port = await pickAutoPort(ports)
+          if (!port) return
 
           // Nhà máy KHÓA (TL): thử cấu hình cố định/đã lưu; nếu ra rác/không số → dò phục hồi.
           if (isLockedFacility(useFacDefaults)) {
@@ -1280,7 +1372,7 @@ export function useKeliScale(options?: KeliScaleOptions): UseKeliScaleReturn {
       } catch {
         // getPorts() may fail
       } finally {
-        connectingRef.current = false
+        setBusy(false)
       }
     }
 
@@ -1290,9 +1382,15 @@ export function useKeliScale(options?: KeliScaleOptions): UseKeliScaleReturn {
   }, [supported])
 
   /**
-   * Quên hết các port đã grant permission + clear saved config.
-   * Dùng khi user đã đổi cổng USB / thay máy / cần chọn lại cổng cân từ đầu.
-   * `port.forget()` yêu cầu Chrome 103+. Browser cũ sẽ chỉ clear localStorage.
+   * Quên hết các cổng đã cấp quyền + cờ tự nối lại + cổng đã nhớ.
+   * Dùng khi đã đổi cáp / cổng USB / thay máy / cần chọn lại cổng cân từ đầu.
+   * `port.forget()` yêu cầu Chrome 103+. Browser cũ chỉ xoá được phần lưu trong localStorage.
+   *
+   * GIỮ thông số đầu cân (từ 28/12/2026): thông số là của ĐẦU CÂN, không phải của cổng — đổi cáp
+   * thì đầu cân vẫn 9600/8/None/1. Bản cũ xoá luôn thông số, mà hướng dẫn lại bảo bấm nút này mỗi
+   * khi lỗi mở cổng → mất thông số, lần sau dò lại từ đầu (một phần lỗi "không lưu được cấu hình
+   * cân" ở PĐ). Thông số sai vẫn tự sửa: lần nối sau thử thông số đã lưu TRƯỚC, không ra số thì dò
+   * cả danh sách rồi lưu thông số dò được.
    */
   const forgetSavedPort = useCallback(async () => {
     try {
@@ -1303,14 +1401,15 @@ export function useKeliScale(options?: KeliScaleOptions): UseKeliScaleReturn {
         }
       }
     } catch { /* ignore */ }
-    try { localStorage.removeItem(cfgKey(ns)) } catch { /* ignore */ }
     try { localStorage.removeItem(lastOkKey(ns)) } catch { /* ignore */ }
+    try { localStorage.removeItem(portKey(ns)) } catch { /* ignore */ }
+    lastGoodPortRef.current = null
     // Reset hook state local
     portRef.current = null
     setConnected(false)
     setLiveWeight(null)
     setError(null)
-    console.log('[KeliScale] Đã quên tất cả cổng đã lưu + reset flag — user cần chọn lại')
+    console.log('[KeliScale] Đã quên tất cả cổng đã lưu + reset flag (giữ thông số đầu cân) — user cần chọn lại cổng')
   }, [ns])
 
   return {
@@ -1322,6 +1421,7 @@ export function useKeliScale(options?: KeliScaleOptions): UseKeliScaleReturn {
     readOnce,
     checkStatus,
     error,
+    connecting,
     config,
     setConfig,
     forgetSavedPort,

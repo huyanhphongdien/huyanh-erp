@@ -12,7 +12,7 @@ import {
 } from '@ant-design/icons'
 import { useAuthStore } from '@/stores/authStore'
 import { useCurrentFacility } from '@/stores/facilityStore'
-import { useKeliScale } from '@erp/hooks/useKeliScale'
+import { useScale } from '@/scale/ScaleProvider'
 import ScaleSettings from '@/components/ScaleSettings'
 import weighbridgeService from '@erp/services/wms/weighbridgeService'
 import weighbridgeImageService from '@erp/services/wms/weighbridgeImageService'
@@ -38,7 +38,7 @@ export default function HomePage() {
   const navigate = useNavigate()
   const { operator, logout } = useAuthStore()
   const { facility } = useCurrentFacility()
-  const scale = useKeliScale()
+  const scale = useScale()
 
   const [allTickets, setAllTickets] = useState<WeighbridgeTicket[]>([])
   // Tên đại lý tra từ b2b_partners theo partner_id (cho phiếu "đối tác trực tiếp" — supplier_name rỗng)

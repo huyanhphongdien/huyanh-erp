@@ -70,7 +70,55 @@ export interface MccMa {
   nv_ten_bo_phan: string | null
   luot_cuoi: string | null
   so_luot_30n: number
+  /** Mọi bản ghi của mã đang bị khoá trên máy (trạm báo; cột có từ migration hr_mcc_p4 — trước đó undefined) */
+  khoa?: boolean | null
 }
+
+// ── Lệnh gửi máy (hr_mcc_p4_lenh_may.sql): ERP xếp lệnh, trạm làm trong lượt đọc 5 phút ──────────────
+export type MccLoaiLenh = 'them' | 'doi_ten' | 'khoa' | 'mo' | 'xoa'
+/** cho = chờ trạm · dang_lam = trạm đã cầm · cho_may = (thêm) chờ đăng ký khuôn mặt tại máy · xong · loi · huy */
+export type MccTrangThaiLenh = 'cho' | 'dang_lam' | 'cho_may' | 'xong' | 'loi' | 'huy'
+export interface MccLenh {
+  id: number
+  device_code: string
+  ma: string
+  loai: MccLoaiLenh
+  ten: string | null
+  ten_truoc: string | null
+  employee_id: string | null
+  ly_do: string | null
+  trang_thai: MccTrangThaiLenh
+  ket_qua: string | null
+  chi_tiet: Record<string, unknown> | null
+  so_lan: number
+  tao_boi_ten: string | null
+  tao_luc: string
+  lam_luc: string | null
+  xong_luc: string | null
+  huy_boi_ten: string | null
+  huy_luc: string | null
+  nhan_vien: { full_name: string; code: string } | null
+}
+export const MCC_LENH_LABELS: Record<MccLoaiLenh, string> = {
+  them: 'Thêm lên máy', doi_ten: 'Đổi tên trên máy', khoa: 'Khoá trên máy', mo: 'Mở khoá', xoa: 'Xoá khỏi máy',
+}
+export const MCC_LENH_TRANG_THAI_LABELS: Record<MccTrangThaiLenh, string> = {
+  cho: 'Chờ trạm', dang_lam: 'Trạm đang làm', cho_may: 'Chờ đăng ký mặt tại máy', xong: 'Xong', loi: 'Không làm được', huy: 'Đã huỷ',
+}
+export const MCC_LENH_TRANG_THAI_COLORS: Record<MccTrangThaiLenh, string> = {
+  cho: 'gold', dang_lam: 'blue', cho_may: 'gold', xong: 'green', loi: 'red', huy: 'red',
+}
+export const laLenhDangCho = (t: MccTrangThaiLenh) => t === 'cho' || t === 'dang_lam' || t === 'cho_may'
+
+/** Tên gõ trên máy theo kiểu đang dùng: TÊN + chữ đầu họ đệm, không dấu, viết hoa ("Nguyễn Văn An" → "ANNV"; 11/12 mã khớp kiểu này 28/12) */
+export function tenMayGoiY(hoTen: string): string {
+  const w = hoTen.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).filter(Boolean)
+  if (!w.length) return ''
+  return (w[w.length - 1] + w.slice(0, -1).map(x => x[0]).join('')).toUpperCase().slice(0, 15)
+}
+/** Tên hợp lệ để đẩy lên máy (khớp ràng buộc DB mcc_lenh.ten) */
+export const tenMayHopLe = (s: string) => /^[A-Za-z0-9][A-Za-z0-9 .-]{0,14}$/.test(s.trim())
 
 export interface MccLuot {
   device_code: string
@@ -223,6 +271,8 @@ export const MCC_NHAT_KY_SUA_LABELS: Record<string, string> = {
   ghep_ma: 'Ghép mã', bo_luot: 'Bỏ lượt', tinh_lai_luot: 'Tính lại lượt', xac_nhan: 'Xác nhận', huy_xac_nhan: 'Huỷ xác nhận',
   nhac_nho: 'Đã nhắc nhở', ghi_nghi: 'Ghi không đi làm', huy_nhac_nho: 'Huỷ nhắc / không đi làm',
   giam_doc: 'Ảnh phiếu Giám đốc', huy_giam_doc: 'Huỷ quyết định Giám đốc',
+  lenh_them: 'Thêm lên máy', lenh_doi_ten: 'Đổi tên trên máy', lenh_khoa: 'Khoá trên máy', lenh_mo: 'Mở khoá trên máy',
+  lenh_xoa: 'Xoá khỏi máy', lenh_loi: 'Lệnh máy không làm được',
 }
 
 /** Trạng thái đọc máy: lần đọc thành công gần nhất cách bao lâu (trạm chạy 5 phút/lần) */
@@ -261,6 +311,23 @@ const LOI_MCC: Record<string, string> = {
   MCC_ANH_SAI_KIEU: 'Chỉ nhận ảnh JPG, PNG hoặc WEBP.',
   MCC_ANH_CHI_NGUOI: 'Trạm không được tải ảnh.',
   MCC_MAY_KHONG_CO: 'Không có máy chấm công này.',
+  // lệnh gửi máy (hr_mcc_p4)
+  MCC_LENH_SAI: 'Lệnh không hợp lệ.',
+  MCC_MA_SAI: 'Mã trên máy phải là số (1–8 chữ số, không bắt đầu bằng 0).',
+  MCC_TEN_SAI: 'Tên trên máy chỉ gồm chữ không dấu, số, dấu cách — tối đa 15 ký tự.',
+  MCC_MA_DANG_CO_LENH: 'Mã này đang có một lệnh chờ trạm làm — đợi xong hoặc huỷ lệnh đó trước.',
+  MCC_MA_DA_DUNG: 'Mã này đã từng có trên máy — dùng mã mới để lượt cũ không về nhầm người.',
+  MCC_MA_THU: 'Dải mã 9000 trở lên để thử — chọn mã nhỏ hơn.',
+  MCC_HET_MA: 'Đã hết mã dưới 9000 — báo quản trị.',
+  MCC_THIEU_NHAN_VIEN: 'Chọn một nhân viên đang làm để ghép với mã mới.',
+  MCC_NHAN_VIEN_DANG_CHO_MA: 'Nhân viên này đang có một mã mới chờ đăng ký mặt — dùng mã đó hoặc huỷ lệnh cũ.',
+  MCC_MA_KHONG_TREN_MAY: 'Mã không còn trên máy.',
+  MCC_MA_QUAN_TRI: 'Không gửi lệnh cho mã quản trị máy.',
+  MCC_DA_KHOA: 'Mã đã khoá rồi.',
+  MCC_CHUA_KHOA: 'Mã đang mở, không cần mở khoá.',
+  MCC_XOA_PHAI_KHOA: 'Phải KHOÁ mã trước rồi mới xoá khỏi máy.',
+  MCC_TEN_KHONG_DOI: 'Tên mới giống tên đang có trên máy.',
+  MCC_LENH_KHONG_HUY_DUOC: 'Lệnh này trạm đang làm hoặc đã xong — không huỷ được.',
 }
 export function dichLoiMcc(e: unknown, fallback = 'Thao tác thất bại'): string {
   const s = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as { message: unknown }).message) : String(e ?? '')
@@ -270,6 +337,7 @@ export function dichLoiMcc(e: unknown, fallback = 'Thao tác thất bại'): str
   if (s.includes('ux_mcc_xac_nhan_chot_ca')) return 'Người này ngày đó đã có lời chốt ca (Hoàn thành ca hoặc Về sớm thật) — huỷ lời cũ trước khi thêm.'
   if (s.includes('ux_mcc_nhac_nho_dang_dung')) return 'Người này ngày đó đã được đánh dấu rồi — tải lại trang để xem.'
   if (s.includes('ux_mcc_giam_doc_dang_dung')) return 'Người này ngày đó đã có quyết định Giám đốc — huỷ quyết định cũ trước khi tải lại.'
+  if (s.includes('ux_mcc_lenh_mot_ma_dang_cho')) return LOI_MCC.MCC_MA_DANG_CO_LENH
   return dichLoiHeThong(e, fallback)
 }
 
@@ -465,6 +533,45 @@ export const mccService = {
 
   async huyGiamDoc(id: number) {
     const { error } = await supabase.from('mcc_giam_doc').update({ huy_luc: new Date().toISOString() }).eq('id', id)
+    if (error) throw error
+  },
+
+  // ── Lệnh gửi máy (thêm / đổi tên / khoá / mở / xoá mã trên máy) ────────────
+  /** Đã có hàng lệnh chưa (migration hr_mcc_p4_lenh_may.sql) — chưa có thì trang ẩn các nút gửi máy, không báo lỗi đỏ. */
+  async coHangLenh(): Promise<boolean> {
+    const { error } = await supabase.from('mcc_lenh').select('id').limit(1)
+    if (!error) return true
+    if (/mcc_lenh|PGRST205|42P01/.test(`${error.code ?? ''} ${error.message ?? ''}`)) return false
+    throw error
+  },
+
+  async lenh(may: string, gioiHan = 300): Promise<MccLenh[]> {
+    const { data, error } = await supabase.from('mcc_lenh')
+      .select('*, nhan_vien:employees!mcc_lenh_employee_id_fkey(full_name, code)')
+      .eq('device_code', may).order('id', { ascending: false }).limit(gioiHan)
+    if (error) throw error
+    return (data ?? []) as unknown as MccLenh[]
+  },
+
+  /** Mã mới gợi ý: số kế tiếp sau mã lớn nhất TỪNG có trên máy (dưới 9000) */
+  async maGoiY(may: string): Promise<string> {
+    const { data, error } = await supabase.rpc('fn_mcc_ma_goi_y', { p_device: may })
+    if (error) throw error
+    return String(data)
+  },
+
+  /** Xếp một lệnh cho trạm. Luật chặn (mã quản trị, xoá phải khoá trước, mã thêm chưa từng dùng…) nằm ở DB. */
+  async taoLenh(p: { may: string; loai: MccLoaiLenh; ma: string; ten?: string | null; employeeId?: string | null; lyDo?: string | null }): Promise<number> {
+    const { data, error } = await supabase.rpc('fn_mcc_lenh_tao', {
+      p_device: p.may, p_loai: p.loai, p_ma: p.ma.trim(), p_ten: p.ten?.trim() || null,
+      p_employee: p.employeeId ?? null, p_ly_do: p.lyDo?.trim() || null,
+    })
+    if (error) throw error
+    return Number(data)
+  },
+
+  async huyLenh(id: number) {
+    const { error } = await supabase.rpc('fn_mcc_lenh_huy', { p_id: id })
     if (error) throw error
   },
 

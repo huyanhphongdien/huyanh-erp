@@ -454,6 +454,20 @@ không bắt buộc CCCD, in phiếu nhiệt 80mm. Xem [docs/CAN_MU_LE_KE_HOACH.
   `mcc_giam_doc` (lô ảnh, duyet | khong_duyet + ca) · kho ảnh riêng `mcc-giay-to` KHÔNG policy — tải/xem chỉ qua mcc-nap `body.anh`
   (`tai_len` → đường dẫn ký sẵn, `xem` → link 1 giờ). Bộ nạp tự lùi về luật cũ khi chưa có 3 bảng. Màn: tab "Thiếu lượt quẹt" ở `/attendance/mcc`
   + khối vàng trong ô kíp của Xác nhận ca kíp (`ThieuLuotQuet.tsx`, chừa người thiếu lượt ra khỏi ca kíp).
+- **Quản lý mã trên máy từ ERP — HÀNG LỆNH (owner chốt 28/12/2026)**: thêm · đổi tên · khoá · mở · xoá mã trên máy khuôn mặt. ERP KHÔNG nói
+  chuyện thẳng với máy: người có quyền (`fn_mcc_quyen`) xếp lệnh vào `mcc_lenh` qua `fn_mcc_lenh_tao` / `fn_mcc_lenh_huy` (RLS chỉ đọc, ghi chỉ
+  qua hàm; mã gợi ý `fn_mcc_ma_goi_y` = sau mã lớn nhất TỪNG có, dưới 9000 — dải 9xxx để thử). Trạm (`tram-1.1`, chạy ở nhà máy từ 28/12/2026) lấy ≤ 5 lệnh mỗi lượt
+  5 phút (`fn_mcc_lenh_lay`) SAU khi đã gửi lượt quẹt, mở MỘT kết nối riêng, ĐỌC LẠI máy để kiểm rồi báo (`fn_mcc_lenh_bao`). Luật:
+  ① **ERP cấp mã, mặt đăng ký TẠI MÁY** — `them` chỉ nhận mã CHƯA TỪNG có (mã cũ = lượt cũ về nhầm người mới); máy chưa có mã = `cho_may`, HC
+  đăng ký mặt vào đúng mã → lượt sau trạm đẩy tên + ghép mã ↔ nhân viên. ② **Khoá trước, xoá sau** — `xoa` chỉ mã đã khoá; dòng `mcc_people` giữ
+  (lượt cũ vẫn về đúng người); `mcc_people.khoa` = MỌI bản ghi của mã đều tắt (trạm báo). ③ Không đụng mã quản trị; một mã chỉ một lệnh đang chờ
+  (`ux_mcc_lenh_mot_ma_dang_cho`). ④ Tên ≤ 15 ký tự không dấu — regex lặp ở bảng, `fn_mcc_lenh_tao`, `tenMayHopLe` (mccService) và trạm: sửa một
+  nơi sửa cả bốn. Trạm chặn thêm: tên trên máy phải còn khớp `ten_truoc`; ghi xong mà mã KHÁC mất/đổi bản ghi → dừng + tự tắt lệnh (tệp
+  `TAT_LENH.txt` ở trạm, xoá tệp mới bật lại). ⚠ Số trả về của hàm ghi trong SDK máy KHÔNG tin được (thử 28/12: báo hỏng mà đã làm) — chỉ kết quả
+  ĐỌC LẠI mới tính; chưa làm kịp / chưa kiểm được → trả lệnh về hàng `cho` (làm lại không hại), 4 lần vẫn chưa rõ → `loi`. Trạng thái
+  `cho · dang_lam · cho_may · xong · loi · huy` (nhãn/màu `MCC_LENH_*` ở mccService; huỷ được khi `cho`/`cho_may`). Màn: tab "Lệnh gửi máy" +
+  cột "Trên máy" ở `/attendance/mcc` (`LenhMayChamCong.tsx`), tự ẩn khi DB chưa có hàng lệnh (`mccService.coHangLenh`). Không đọc / gửi khuôn
+  mặt, vân tay. Migration `hr_mcc_p4_lenh_may.sql` (đã áp 28/12/2026, sau khi chạy thử tự hoàn tác trên máy giả).
 
 ## Git
 - Single branch: `main`

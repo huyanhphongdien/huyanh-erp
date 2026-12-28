@@ -27,6 +27,7 @@ import {
 } from '../../services/mccService'
 import type { MccKetQuaTinh, MccKieuXacNhan, MccLuot, MccMa, MccNhanVienChon, MccNhatKy, MccThietBi, MccXacNhan } from '../../services/mccService'
 import ThieuLuotQuetPanel from './ThieuLuotQuet'
+import { NutLenhMa, NutThemLenMay, TabLenhMay, useLenhMay } from './LenhMayChamCong'
 import { addDaysStr, todayVN } from '../../utils/dateVN'
 import { fmtDate, fmtDateTime, fmtNum } from '../../utils/format'
 
@@ -56,6 +57,7 @@ export default function MayChamCongPage() {
   const may = tb?.code ?? ''
 
   const maQ = useQuery({ queryKey: ['mcc-ma', may], queryFn: () => mccService.ma(may), enabled: !!may, staleTime: 30_000 })
+  const lenhMay = useLenhMay(may)
   const [tab, setTab] = useState('ma')
   const [ketQua, setKetQua] = useState<(MccKetQuaTinh & { chayKho: boolean; choXoa: boolean }) | null>(null)
 
@@ -94,6 +96,7 @@ export default function MayChamCongPage() {
   }
 
   const canXem = (maQ.data ?? []).filter(m => maCanXem(m, tb.department_code)).length
+  const soLenhCho = lenhMay.dangCho.size
   const dangChay = tinhM.isPending
   const thu = mccDangChayThu(tb)   // chạy thử song song → trang chỉ để xem
 
@@ -174,6 +177,7 @@ export default function MayChamCongPage() {
             { key: 'luot', label: 'Lượt quẹt', children: <TabLuot tb={tb} dsMa={maQ.data ?? []} chiXem={thu} /> },
             { key: 'xn', label: 'Xác nhận từng người', children: <TabXacNhan may={may} dsMa={maQ.data ?? []} chiXem={thu} /> },
             { key: 'tl', label: 'Thiếu lượt quẹt', children: <ThieuLuotQuetPanel may={may} chiXem={thu} /> },
+            ...(lenhMay.co ? [{ key: 'lenh', label: `Lệnh gửi máy${soLenhCho ? ` · ${soLenhCho} đang chờ` : ''}`, children: <TabLenhMay may={may} chiXem={thu} /> }] : []),
             { key: 'nk', label: 'Nhật ký', children: <TabNhatKy may={may} /> },
           ]}
         />
@@ -304,6 +308,8 @@ function TabMa({ tb, maQ, chiXem }: { tb: MccThietBi; maQ: { data?: MccMa[]; isL
   const timD = useDebounce(tim, 300)
   const [sua, setSua] = useState<MccMa | null>(null)
   const ds = maQ.data ?? []
+  const lenhMay = useLenhMay(tb.code)
+  const guiMay = lenhMay.co && !chiXem
   const dem = useMemo(() => ({
     can_xem: ds.filter(m => maCanXem(m, tb.department_code)).length,
     da_ghep: ds.filter(m => m.employee_id && !m.bo_qua).length,
@@ -349,6 +355,7 @@ function TabMa({ tb, maQ, chiXem }: { tb: MccThietBi; maQ: { data?: MccMa[]; isL
           {m.mat_ma && <span className="px-1.5 rounded bg-gray-100 text-gray-700">mật mã</span>}
           {!!m.van_tay && <span className="px-1.5 rounded bg-gray-100 text-gray-700">{m.van_tay} vân tay</span>}
           {m.quan_tri && <span className="px-1.5 rounded bg-amber-50 text-amber-800">quản trị</span>}
+          {m.khoa && <span className="px-1.5 rounded bg-red-50 text-red-800 font-semibold">đã khoá</span>}
         </div>
       ),
     },
@@ -388,6 +395,10 @@ function TabMa({ tb, maQ, chiXem }: { tb: MccThietBi; maQ: { data?: MccMa[]; isL
         </div>
       ),
     },
+    ...(guiMay ? [{
+      title: 'Trên máy', key: 'may', width: 110, fixed: 'right' as const,
+      render: (_: unknown, m: MccMa) => <NutLenhMa tb={tb} ma={m} dangCho={lenhMay.dangCho.get(m.ma)} />,
+    }] : []),
     {
       title: '', key: 'sua', width: 70, fixed: 'right',
       render: (_, m) => <button onClick={() => setSua(m)} className="text-emerald-700 font-semibold text-sm hover:underline">Sửa</button>,
@@ -406,10 +417,11 @@ function TabMa({ tb, maQ, chiXem }: { tb: MccThietBi; maQ: { data?: MccMa[]; isL
             { value: 'tat_ca', label: `Tất cả (${dem.tat_ca})` },
           ]} />
         <Input.Search allowClear placeholder="Tìm mã / tên trên máy / nhân viên" value={tim} onChange={e => setTim(e.target.value)} style={{ maxWidth: 300 }} />
+        {guiMay && <div className="ml-auto"><NutThemLenMay tb={tb} maCuaNv={maCuaNv} /></div>}
       </div>
       <PageState loading={maQ.isLoading} error={maQ.error} onRetry={() => maQ.refetch()} empty={!maQ.isLoading && hien.length === 0}
         emptyText={locMacDinh === 'can_xem' ? 'Không có mã nào cần xem' : 'Không có mã nào'}>
-        <Table rowKey="ma" size="small" columns={chiXem ? cot.filter(c => c.key !== 'sua') : cot} dataSource={hien} pagination={stdPagination(50)} scroll={{ x: 1150 }} />
+        <Table rowKey="ma" size="small" columns={chiXem ? cot.filter(c => c.key !== 'sua') : cot} dataSource={hien} pagination={stdPagination(50)} scroll={{ x: guiMay ? 1260 : 1150 }} />
       </PageState>
       {sua && <ModalSuaMa tb={tb} ma={sua} maCuaNv={maCuaNv} onDong={() => setSua(null)} />}
     </div>

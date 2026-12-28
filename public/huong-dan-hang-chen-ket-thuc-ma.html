@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex,nofollow">
+<title>Hàng chèn: kết thúc mã và đọc Tổng kết</title>
+<meta name="description" content="Khi nào bấm Kết thúc, bấm thế nào, cách đọc trang Tổng kết và mail báo cáo gửi Ban Giám đốc trên app Hàng chèn điện thoại.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root{--green:#1B4D3E;--green-d:#0D2E25;--green2:#2E7D5B;--lime:#E8A838;--line:#E5E7EB;--ink:#1F2937;--mut:#6B7280;
+        --bg:#F3F4F6;--soft:#F0F9F4;--gold-bg:#FFFBEB;--red:#B91C1C;--red-bg:#FEF2F2;--blue-bg:#EFF6FF;
+        --mono:'JetBrains Mono',Consolas,ui-monospace,monospace}
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;font-family:'Be Vietnam Pro','Segoe UI',Arial,sans-serif;color:var(--ink);background:var(--bg);font-size:16px;line-height:1.6}
+  .wrap{max-width:900px;margin:0 auto;padding:0 14px 70px}
+  .hero{background:linear-gradient(135deg,var(--green-d),var(--green2));color:#fff;padding:26px 22px 22px;border-radius:0 0 18px 18px}
+  .hero .nb{display:inline-block;background:#FBF1DF;color:#8A5A00;border:1px solid #E8C97A;border-radius:6px;padding:3px 10px;font-size:12.5px;font-weight:600;margin-bottom:12px}
+  .hero .kicker{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--lime);font-weight:700}
+  .hero h1{margin:6px 0 8px;font-size:25px;line-height:1.3;font-weight:800;text-wrap:balance}
+  .hero p{margin:0;opacity:.92;font-size:15px}
+  nav.toc{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:14px 0;display:flex;flex-direction:column;gap:4px}
+  nav.toc a{color:var(--green);text-decoration:none;font-weight:600;font-size:15px}
+  nav.toc .n{display:inline-block;width:24px;color:var(--mut);font-family:var(--mono);font-weight:500}
+  h2{font-size:20px;line-height:1.35;color:var(--green);border-left:5px solid var(--green);padding:2px 0 2px 12px;margin:34px 0 10px;scroll-margin-top:12px}
+  h3{font-size:16.5px;color:var(--green-d);margin:18px 0 6px}
+  p{margin:8px 0}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:12px 0;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+  .note{border-radius:10px;padding:10px 14px;font-size:15px;margin:12px 0;border:1px solid}
+  .note.warn{background:var(--gold-bg);border-color:#FDE68A}.note.info{background:var(--blue-bg);border-color:#BFDBFE}.note.red{background:var(--red-bg);border-color:#FECACA}
+  .note.red b.t{color:var(--red)}
+  .btn{display:inline-block;background:#fff;color:var(--green);border:1px solid #CFE0D8;border-radius:7px;padding:0 8px;font-size:14px;font-weight:700;white-space:nowrap}
+  .btn.dark{background:var(--green);color:#fff;border-color:var(--green)}
+  .msg{background:#F3F4F6;color:var(--ink);border-radius:10px;padding:8px 12px;font-size:14.5px;font-weight:600;margin:8px 0}
+  .msg.ok{background:#E8F5F0}.msg.amb{background:#FEF3C7}
+  ol.steps{margin:6px 0 0;padding:0;list-style:none;counter-reset:s}
+  ol.steps li{position:relative;padding:8px 0 8px 40px;border-bottom:1px dashed var(--line);counter-increment:s}
+  ol.steps li:last-child{border-bottom:0}
+  ol.steps li figure{margin:12px 0 4px}
+  ol.steps li::before{content:counter(s);position:absolute;left:0;top:9px;width:28px;height:28px;border-radius:50%;background:var(--green);color:#fff;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center}
+  ul.tight{margin:6px 0 0 20px;padding:0}ul.tight li{margin:6px 0}
+  ul.check{margin:6px 0 0;padding:0;list-style:none}
+  ul.check li{position:relative;padding:7px 0 7px 30px;border-bottom:1px dashed var(--line)}
+  ul.check li:last-child{border-bottom:0}
+  ul.check li::before{content:"";position:absolute;left:2px;top:12px;width:16px;height:16px;border:2px solid var(--green);border-radius:4px}
+  .tbl{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;margin:6px 0;font-size:14.5px;background:#fff}
+  th{background:var(--soft);font-weight:700;text-align:left;padding:8px 10px;border-bottom:2px solid #CFE0D8}
+  td{padding:8px 10px;border-bottom:1px solid #F1F5F9;vertical-align:top}
+  td.num{font-family:var(--mono);font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+  figure{margin:12px auto;max-width:390px}
+  figure img{display:block;width:100%;height:auto;border:1px solid #D1D5DB;border-radius:14px;box-shadow:0 6px 18px rgba(0,0,0,.10)}
+  figcaption{font-size:13px;color:var(--mut);text-align:center;margin-top:6px;line-height:1.45}
+  a{color:var(--green)}
+  footer{margin-top:36px;padding-top:12px;border-top:1px solid var(--line);color:var(--mut);font-size:13px}
+  @media print{body{background:#fff}.hero{border-radius:0}h2{break-after:avoid}figure{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="nb">TÀI LIỆU NỘI BỘ — Cao su Huy Anh · không phát hành ra ngoài công ty</div>
+    <div class="kicker">App Hàng chèn · hướng dẫn 28/12/2026</div>
+    <h1>Kết thúc mã: bấm khi nào, đọc Tổng kết thế nào</h1>
+    <p>Dành cho bộ phận QS. Bấm Kết thúc là đóng lệnh của mã và máy tự gửi mail báo cáo cho Ban Giám đốc. Vào app: <b>huyanhrubber.vn/m/kho/chen</b></p>
+  </div>
+
+  <div class="note red"><b class="t">Đổi sang mã khác: bấm Kết thúc lệnh cũ trước, rồi mới Bắt đầu lệnh mới.</b> Lệnh cũ còn chạy mà bấm <b>Bắt đầu lệnh…</b> → <b>Thay thế</b> thì lệnh cũ vẫn bị đóng nhưng <b>không có mail báo cáo</b> và không có trang Tổng kết.</div>
+
+  <div class="card">
+    <b>Tóm tắt</b>
+    <ul class="tight">
+      <li><b>Ai bấm:</b> QS được phân công khai báo (bước 1) hoặc Ban Giám đốc.</li>
+      <li><b>Khi nào:</b> mã đã chạy hết vào máy và mọi lần chèn của lệnh đã trả (ô <b>Dây chuyền</b> bằng 0).</li>
+      <li><b>Bấm:</b> thẻ lệnh → <span class="btn">Kết thúc</span> → <span class="btn dark">Kết thúc và gửi mail BGĐ</span> → máy mở trang <b>Tổng kết</b>.</li>
+      <li>Thanh trên cùng trang Tổng kết <b>màu xanh</b> là mail đã đi. <b>Màu vàng</b> thì bấm <span class="btn">Gửi lại mail cho BGĐ</span> ở cuối trang, trước khi rời trang.</li>
+    </ul>
+  </div>
+
+  <nav class="toc">
+    <a href="#truoc"><span class="n">1</span>Trước khi bấm</a>
+    <a href="#bam"><span class="n">2</span>Bấm Kết thúc</a>
+    <a href="#tongket"><span class="n">3</span>Đọc trang Tổng kết</a>
+    <a href="#mail"><span class="n">4</span>Mail gửi Ban Giám đốc, gửi lại khi lỗi</a>
+    <a href="#sau"><span class="n">5</span>Sau khi kết thúc</a>
+    <a href="#so"><span class="n">6</span>Số nào là số nào</a>
+    <a href="#hoi"><span class="n">7</span>Hỏi nhanh</a>
+  </nav>
+
+  <h2 id="truoc">1 · Trước khi bấm</h2>
+  <p>Trên điện thoại, mỗi mã đang chạy nằm trong một <b>lệnh</b> (thẻ <b>LỆNH 1 · VD-12</b> ở trang chính). Kết thúc mã là bấm Kết thúc trên thẻ lệnh của mã đó. Soát bốn điều:</p>
+  <div class="card">
+    <ul class="check">
+      <li><b>Mã đã chạy hết vào máy.</b> Kết thúc xong, các lần chèn sau không tự gắn vào mã này nữa.</li>
+      <li><b>Mọi lần chèn đã trả:</b> trên thẻ lệnh hiện chip <b>đã trả hết</b> và ô <b>Dây chuyền 0 kg</b>. Còn chip "… lần đang ở dây chuyền" thì bấm <span class="btn">Trả L…</span> trước. Lần chưa trả không được tính vào mail.</li>
+      <li><b>Không cần chờ ký xong.</b> Phiếu chưa ký đủ ba bước (QS, QC, thủ kho) vẫn vào mail, ghi riêng là "chờ ký". Chỉ số to trên trang Tổng kết là chưa cộng phần này (xem mục 6).</li>
+      <li><b>Muốn soát lại mã đã chèn những gì:</b> bấm <span class="btn">Lịch sử chèn của mã</span> trên thẻ lệnh; <a href="huong-dan-hang-chen-loc-theo-hang-chen.html">lọc theo hàng chèn</a> được.</li>
+    </ul>
+  </div>
+  <div class="note info"><b>Lệnh gộp nhiều mã</b> (ví dụ VD-12 + VD-13): một lần Kết thúc đóng cả các mã trong lệnh, mail tính chung. Không kết thúc riêng từng mã của lệnh gộp được.</div>
+
+  <h2 id="bam">2 · Bấm Kết thúc</h2>
+  <div class="card">
+    <ol class="steps">
+      <li>Trang chính Hàng chèn, thẻ lệnh của mã → bấm <span class="btn">Kết thúc</span> ở góc phải thẻ.</li>
+      <li>Máy hỏi lại trong khung xanh nhạt:
+        <div class="msg">Kết thúc lệnh VD-12 (LC-PD-VD-01)? Phiếu ca, phiếu chèn, lô TP sẽ không tự gắn lệnh này nữa. Máy tự tổng kết và gửi mail báo cáo (kèm ảnh từng lần chèn) cho Ban Giám đốc.</div>
+        Soát đúng mã rồi bấm <span class="btn dark">Kết thúc và gửi mail BGĐ</span>. Nhầm thẻ thì bấm <span class="btn">Hủy</span>.
+        <figure>
+          <img src="hang-chen/28-ket-thuc-ma-hoi-lai.jpeg" alt="Thẻ lệnh VD-12 sau khi bấm Kết thúc: khung xanh nhạt hỏi lại, nút Kết thúc và gửi mail BGĐ và nút Hủy; bên dưới là các lần chèn L1, L2 của ca">
+          <figcaption>Bấm <b>Kết thúc</b> (góc phải thẻ) thì khung hỏi lại hiện ngay dưới tên mã.</figcaption>
+        </figure></li>
+      <li>Nút đổi thành <b>"Đang kết thúc, gửi mail…"</b>. Chờ tới khi máy tự mở trang <b>Tổng kết</b>, thường vài giây (mail kèm ảnh nên lâu hơn một chút). <b>Đừng tắt app hay bấm Back lúc này:</b> lệnh đã đóng nhưng mail có thể chưa đi, mà nút gửi lại chỉ nằm trên trang Tổng kết.</li>
+      <li>Máy báo lỗi chữ đỏ và thẻ lệnh vẫn còn nghĩa là chưa kết thúc được. Đọc dòng báo, bấm lại (xem <a href="#hoi">Hỏi nhanh</a>).</li>
+    </ol>
+  </div>
+
+  <h2 id="tongket">3 · Đọc trang Tổng kết</h2>
+  <div class="card">
+    <figure>
+      <img src="hang-chen/29-ket-thuc-ma-tong-ket-dau.jpeg" alt="Trang Tổng kết lệnh LC-PD-VD-01, mã VD-12: thanh xanh báo đã kết thúc và đã gửi mail cho 4 người, ô Tiêu hao hàng chèn vào mã 5.050 kg, dòng cam 2 phiếu chờ ký, khung Nguyên liệu và thành phẩm">
+      <figcaption>Phần đầu trang Tổng kết (ví dụ mã VD-12).</figcaption>
+    </figure>
+    <ul class="tight">
+      <li><b>Thanh trên cùng:</b> xanh là xong, ví dụ
+        <div class="msg ok">Đã kết thúc lệnh LC-PD-VD-01 (VD-12). Đã tự gửi mail báo cáo (kèm ảnh) cho 4 người BGĐ.</div>
+        Vàng là mail chưa đi đủ: làm theo <a href="#guilai">mục 4</a> ngay.</li>
+      <li><b>Ô Tiêu hao hàng chèn vào mã:</b> số to là kg hàng chèn đã vào mã, <b>chỉ tính phiếu thủ kho đã nhận</b>. Dòng nhỏ: phần trăm so với nguyên liệu vào máy · số lần / số ca · số bành (ước theo kg) · tổng kg lấy · kg trả.</li>
+      <li><b>Các ô nhỏ:</b> kg theo chỗ chèn (bể Slap, máy Mix, băng tải) và theo nguồn hàng chèn (lỗi, DKL, chuẩn, khác).</li>
+      <li><b>Dòng chữ cam</b> (nếu có): còn phiếu chưa trả hoặc chờ ký, tiêu hao còn thay đổi. Ảnh ví dụ: 2 phiếu chờ ký.</li>
+      <li><b>Nguyên liệu &amp; thành phẩm:</b> nhập kho (số xe, kg khô, DRC) · xuất vào máy và còn kho · thành phẩm (từ sổ ca ép bành đã nhận) · hiệu suất = thành phẩm đạt ÷ (nguyên liệu vào máy + hàng chèn) · đợt chạy (giờ bắt đầu → giờ kết thúc).</li>
+    </ul>
+    <figure>
+      <img src="hang-chen/30-ket-thuc-ma-tong-ket-cuoi.jpeg" alt="Phần cuối trang Tổng kết: Chèn theo ca bốn ca, ca cuối 1.920 kg và 2 chờ ký; Theo lô chèn bốn lô CH-VD-01 đến CH-VD-04; khung Mail báo cáo tự động ghi gửi cho bốn địa chỉ, kèm 15 lần chèn, 45 ảnh">
+      <figcaption>Kéo xuống: chèn theo ca, theo lô chèn, mail đã gửi cho ai.</figcaption>
+    </figure>
+    <ul class="tight">
+      <li><b>Chèn theo ca:</b> mỗi ca bao nhiêu lần, bao nhiêu kg, gồm cả phiếu chờ ký (có ghi "… chờ ký"). Ví dụ: 1.130 + 1.600 + 1.170 + 1.920 = 5.820 kg.</li>
+      <li><b>Theo lô chèn:</b> từng lô (mã lô · số lô · nguồn · chỗ chèn) và kg, <b>chỉ phiếu đã nhận</b>. Ví dụ cộng lại 5.050 kg, đúng số to ở đầu trang.</li>
+      <li><b>Mail báo cáo tự động:</b> mail đã gửi cho những địa chỉ nào, kèm bao nhiêu lần chèn và bao nhiêu ảnh.</li>
+    </ul>
+  </div>
+  <div class="note warn"><b>Vì sao các ca cộng 5.820 mà số to chỉ 5.050?</b> 770 kg chênh là 2 phiếu chờ ký của ca cuối. Trang Tổng kết chỉ cộng phiếu thủ kho đã nhận; mail thì tính cả phần chờ ký và ghi tách ra.</div>
+
+  <h2 id="mail">4 · Mail gửi Ban Giám đốc, gửi lại khi lỗi</h2>
+  <div class="card">
+    <p>Tiêu đề: <b>"Báo cáo chèn hàng theo mã sản xuất VD-12"</b>. Máy tự gửi cho Ban Giám đốc (theo chức vụ ở Nhân sự) và người quản trị ERP. Trong mail:</p>
+    <ul class="tight">
+      <li><b>1. Hàng chèn:</b> tiêu hao = mọi lần đã trả, kể cả chờ ký (ví dụ 5.820 kg), ghi kèm "(thủ kho đã nhận 5.050 kg · chờ ký 770 kg)"; số lần, số bành, kg lấy, kg trả; bể Slap / máy Mix / băng tải; theo nguồn; <b>từng lần chèn L1, L2… kèm ảnh lúc lấy và lúc trả</b>; theo ca; theo lô.</li>
+      <li><b>2. Nguyên liệu</b> và <b>3. Thành phẩm, hiệu suất</b>.</li>
+      <li><b>Lưu ý</b> cuối mail khi có: phiếu chưa trả (không tính vào tiêu hao), phiếu chờ ký, mã chưa xuất vào sản xuất, mã còn hàng trong kho nguyên liệu.</li>
+    </ul>
+    <p>Mail giữ số đúng lúc bấm Kết thúc; ký thêm sau đó không gửi lại mail.</p>
+  </div>
+
+  <h3 id="guilai">Thanh trên cùng màu vàng: gửi lại</h3>
+  <div class="card">
+    <ol class="steps">
+      <li>Thanh vàng ghi một trong các câu: mail tự động bị lỗi · có người gửi lỗi · chưa gửi vì Nhân sự chưa có email Ban Giám đốc. Ví dụ:
+        <div class="msg amb">Đã kết thúc lệnh LC-PD-VD-01 (VD-12). Gửi mail tự động bị lỗi — bấm "Gửi mail cho BGĐ" bên dưới để gửi lại.</div></li>
+      <li>Kéo xuống cuối trang, khung <b>Mail báo cáo tự động</b> → bấm <span class="btn">Gửi lại mail cho BGĐ</span>.
+        <figure>
+          <img src="hang-chen/31-ket-thuc-ma-gui-lai-mail.jpeg" alt="Cuối trang Tổng kết: khung Mail báo cáo tự động có nút Gửi lại mail cho BGĐ">
+          <figcaption>Nút <b>Gửi lại mail cho BGĐ</b> chỉ hiện khi thanh trên cùng màu vàng.</figcaption>
+        </figure></li>
+      <li>Chờ dòng <b>"Đã gửi lại mail cho …"</b>. Báo <b>"Không có người nhận…"</b> hoặc vẫn lỗi: chụp màn hình gửi bộ phận IT, ghi rõ mã và giờ kết thúc.</li>
+    </ol>
+  </div>
+  <div class="note red"><b class="t">Gửi lại trước khi rời trang.</b> Nút Gửi lại chỉ có trên trang Tổng kết lúc vừa kết thúc. Bấm Back hay tắt app rồi thì không mở lại được trang này.</div>
+
+  <h2 id="sau">5 · Sau khi kết thúc</h2>
+  <div class="card">
+    <ul class="tight">
+      <li>Thẻ lệnh biến mất khỏi trang chính. Phiếu ca, phiếu chèn, lô thành phẩm không tự gắn lệnh này nữa.</li>
+      <li>Chạy mã tiếp theo: <span class="btn">Bắt đầu lệnh…</span> → chạm mã → <span class="btn">Bắt đầu lệnh: …</span>. Lệnh cũ đã kết thúc hết thì máy không hỏi Thay thế.</li>
+      <li>Xem lại số chèn của mã: <span class="btn">Lịch sử phiếu</span> → tab <b>Theo mã hàng</b> → chạm mã. Vẫn xem được sau khi kết thúc.</li>
+      <li>Trang Tổng kết <b>chưa có nút mở lại</b> sau khi rời trang. Bản lưu là mail gửi Ban Giám đốc.</li>
+    </ul>
+  </div>
+
+  <h2 id="so">6 · Số nào là số nào</h2>
+  <p>Ba chỗ dưới đây đều tính theo số cân (kg lấy trừ kg trả). Ví dụ mã VD-12 lúc vừa kết thúc, còn 2 phiếu chờ ký:</p>
+  <div class="tbl"><table>
+    <thead><tr><th style="width:30%">Chỗ xem</th><th>Tính gì</th><th style="width:22%">Ví dụ</th></tr></thead>
+    <tbody>
+      <tr><td><b>Lịch sử chèn của mã</b></td><td>Mọi lần chèn chưa hủy của mã, qua mọi lệnh, kể cả chờ ký (lần còn ở dây chuyền tạm tính theo kg lấy)</td><td class="num">5.820 kg</td></tr>
+      <tr><td><b>Trang Tổng kết</b>, số to</td><td>Chỉ phiếu thủ kho đã nhận, của lệnh này</td><td class="num">5.050 kg</td></tr>
+      <tr><td><b>Mail Ban Giám đốc</b></td><td>Mọi lần đã trả của lệnh này, kể cả chờ ký; ghi tách phần đã nhận và chờ ký</td><td class="num">5.820 kg</td></tr>
+      <tr><td><b>Sổ kết sổ của QC</b></td><td>Số bành × cỡ bành theo loại hàng. <b>Đây là số chính thức</b>; số bành trên app chỉ là ước theo kg</td><td>QC chốt</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2 id="hoi">7 · Hỏi nhanh</h2>
+  <div class="tbl"><table>
+    <thead><tr><th style="width:40%">Gặp</th><th>Làm gì</th></tr></thead>
+    <tbody>
+      <tr><td>Không thấy nút <b>Kết thúc</b> trên thẻ lệnh</td><td>Tài khoản chưa được phân công khai báo hàng chèn (bước 1) ở nhà máy này. Ban Giám đốc phân công ở máy tính: Hàng chèn → Phân công. Soát cả ô nhà máy ở góc phải (PD, TL, LAO).</td></tr>
+      <tr><td>Bấm rồi máy báo lỗi đỏ, thẻ lệnh vẫn còn</td><td>Chưa kết thúc được. Mạng yếu thì chờ rồi bấm lại. Báo không có quyền: xem dòng trên.</td></tr>
+      <tr><td>Thanh trên cùng màu vàng</td><td>Kéo xuống cuối trang, bấm <b>Gửi lại mail cho BGĐ</b> trước khi rời trang (<a href="#guilai">mục 4</a>).</td></tr>
+      <tr><td>Lỡ bấm <b>Thay thế</b> khi bắt đầu mã mới, lệnh cũ chưa bấm Kết thúc</td><td>Lệnh cũ đã đóng, không có mail. Báo bộ phận IT tên mã cũ để gửi bù báo cáo.</td></tr>
+      <tr><td>Lỡ kết thúc khi còn phiếu ở dây chuyền</td><td>Vẫn trả phiếu như thường. Mail đã gửi không tính phiếu đó: báo Ban Giám đốc.</td></tr>
+      <tr><td>Lỡ kết thúc khi mã còn chạy</td><td>Bấm <b>Bắt đầu lệnh…</b>, chọn lại mã: máy mở lệnh mới (số lệnh mới), lấy tiếp trong thẻ lệnh mới. Mail đã gửi không thu lại được, báo Ban Giám đốc đó là tổng kết giữa chừng. Kết thúc lệnh mới sẽ có mail mới, chỉ tính các lần chèn của lệnh mới.</td></tr>
+      <tr><td>Số to trên Tổng kết nhỏ hơn mail hoặc Lịch sử chèn của mã</td><td>Bình thường khi còn phiếu chờ ký: Tổng kết chỉ cộng phiếu thủ kho đã nhận (mục 6).</td></tr>
+      <tr><td>Mã chạy nhiều đợt (nhiều lệnh)</td><td>Mail mỗi lệnh chỉ tính đợt đó. Lịch sử chèn của mã cộng mọi đợt.</td></tr>
+      <tr><td>Đã rời trang Tổng kết, muốn xem lại</td><td>Chưa có nút mở lại. Xem mail Ban Giám đốc (nhờ chuyển tiếp), hoặc xem số chèn ở Lịch sử phiếu → Theo mã hàng.</td></tr>
+    </tbody>
+  </table></div>
+
+  <p>Cách lấy, trả, ký và Sổ pallet: xem <a href="huong-dan-hang-chen.html">hướng dẫn Hàng chèn đầy đủ</a>. Lọc lịch sử theo BAO TRONG, DKL, SVR…: xem <a href="huong-dan-hang-chen-loc-theo-hang-chen.html">hướng dẫn lọc</a>.</p>
+
+  <footer>Tài liệu nội bộ Cao su Huy Anh · Huy Anh ERP · Ảnh chụp giao diện ngày 28/12/2026; mã hàng, số lệnh, số kg, tên người và địa chỉ email trong ảnh là ví dụ.</footer>
+</div>
+</body>
+</html>

@@ -199,7 +199,7 @@ export async function guiMailTongKet(to: string[], m: MailTongKet): Promise<{ ok
 /** Luôn nhận thêm ngoài BGĐ trong Nhân sự (chủ DN 31/10) — đồng bộ với MAIL_THEM trong supabase/functions/mix-lenh-report */
 export const MAIL_THEM_TU_DONG = ['minhld@huyanhrubber.com']
 /** ★ CHẾ ĐỘ THỬ (chủ DN 31/10): chỉ gửi MAIL_THEM_TU_DONG, bỏ qua BGĐ. Thử xong đổi thành false (và cờ CHE_DO_TEST trong supabase/functions/mix-lenh-report). */
-export const CHE_DO_TEST = false   // 31/10: thử xong, gửi BGĐ + minhld
+export const CHE_DO_TEST = true   // 28/12/2026: user "Dừng việc gởi mail hàng chèn đi, chưa hoàn thiện" → tắt BGĐ, chỉ minhld (31/10 từng bật lại)
 /** Danh sách người nhận tự động của một bản tổng kết (BGĐ level ≤ 3 có email + MAIL_THEM_TU_DONG) */
 export function nguoiNhanTuDong(tk: RawLotTongKet): string[] {
   const s = new Set<string>()

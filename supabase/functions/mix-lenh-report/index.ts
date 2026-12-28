@@ -24,7 +24,7 @@ const APP_URL = 'https://huyanhrubber.vn'
 const MAIL_THEM: Array<{ name: string; email: string }> = [{ name: 'Lê Duy Minh', email: 'minhld@huyanhrubber.com' }]
 // ★ CHẾ ĐỘ THỬ (chủ DN 31/10: "thử với mail tôi trước đã, comment mail của BGĐ lại") — chỉ gửi MAIL_THEM, bỏ qua BGĐ trong Nhân sự và body.to.
 //   Thử xong: đổi thành false → gửi BGĐ (level ≤ 3 có email) + MAIL_THEM. Nhớ đổi cùng cờ CHE_DO_TEST trong src/services/wms/maTongKetMail.ts.
-const CHE_DO_TEST = false   // 31/10: thử xong, gửi BGĐ + minhld
+const CHE_DO_TEST = true   // 28/12/2026: user "Dừng việc gởi mail hàng chèn đi, chưa hoàn thiện" → tắt BGĐ, chỉ minhld (31/10 từng bật lại)
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',

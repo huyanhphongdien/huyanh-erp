@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex,nofollow">
+<title>Hàng chèn: lọc lịch sử chèn theo hàng chèn</title>
+<meta name="description" content="Cách xem một mã đã chèn bao nhiêu kg của từng loại hàng chèn (BAO TRONG, DKL, SVR…) trên app Hàng chèn điện thoại.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root{--green:#1B4D3E;--green-d:#0D2E25;--green2:#2E7D5B;--lime:#E8A838;--line:#E5E7EB;--ink:#1F2937;--mut:#6B7280;
+        --bg:#F3F4F6;--soft:#F0F9F4;--gold-bg:#FFFBEB;--red:#B91C1C;--red-bg:#FEF2F2;--blue-bg:#EFF6FF;
+        --mono:'JetBrains Mono',Consolas,ui-monospace,monospace}
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;font-family:'Be Vietnam Pro','Segoe UI',Arial,sans-serif;color:var(--ink);background:var(--bg);font-size:16px;line-height:1.6}
+  .wrap{max-width:900px;margin:0 auto;padding:0 14px 70px}
+  .hero{background:linear-gradient(135deg,var(--green-d),var(--green2));color:#fff;padding:26px 22px 22px;border-radius:0 0 18px 18px}
+  .hero .nb{display:inline-block;background:#FBF1DF;color:#8A5A00;border:1px solid #E8C97A;border-radius:6px;padding:3px 10px;font-size:12.5px;font-weight:600;margin-bottom:12px}
+  .hero .kicker{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--lime);font-weight:700}
+  .hero h1{margin:6px 0 8px;font-size:25px;line-height:1.3;font-weight:800;text-wrap:balance}
+  .hero p{margin:0;opacity:.92;font-size:15px}
+  nav.toc{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:14px 0;display:flex;flex-direction:column;gap:4px}
+  nav.toc a{color:var(--green);text-decoration:none;font-weight:600;font-size:15px}
+  nav.toc .n{display:inline-block;width:24px;color:var(--mut);font-family:var(--mono);font-weight:500}
+  h2{font-size:20px;line-height:1.35;color:var(--green);border-left:5px solid var(--green);padding:2px 0 2px 12px;margin:34px 0 10px;scroll-margin-top:12px}
+  p{margin:8px 0}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:12px 0;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+  .note{border-radius:10px;padding:10px 14px;font-size:15px;margin:12px 0;border:1px solid}
+  .note.warn{background:var(--gold-bg);border-color:#FDE68A}.note.info{background:var(--blue-bg);border-color:#BFDBFE}.note.red{background:var(--red-bg);border-color:#FECACA}
+  .btn{display:inline-block;background:#fff;color:var(--green);border:1px solid #CFE0D8;border-radius:7px;padding:0 8px;font-size:14px;font-weight:700;white-space:nowrap}
+  .btn.dark{background:var(--green);color:#fff;border-color:var(--green)}
+  .msg{background:#F3F4F6;color:var(--ink);border-radius:10px;padding:8px 12px;font-size:14.5px;font-weight:600;margin:8px 0}
+  ol.steps{margin:6px 0 0;padding:0;list-style:none;counter-reset:s}
+  ol.steps li{position:relative;padding:8px 0 8px 40px;border-bottom:1px dashed var(--line);counter-increment:s}
+  ol.steps li:last-child{border-bottom:0}
+  ol.steps li figure{margin:12px 0 4px}
+  ol.steps li::before{content:counter(s);position:absolute;left:0;top:9px;width:28px;height:28px;border-radius:50%;background:var(--green);color:#fff;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center}
+  ul.tight{margin:6px 0 0 20px;padding:0}ul.tight li{margin:6px 0}
+  .tbl{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;margin:6px 0;font-size:14.5px;background:#fff}
+  th{background:var(--soft);font-weight:700;text-align:left;padding:8px 10px;border-bottom:2px solid #CFE0D8}
+  td{padding:8px 10px;border-bottom:1px solid #F1F5F9;vertical-align:top}
+  figure{margin:12px auto;max-width:390px}
+  figure img{display:block;width:100%;height:auto;border:1px solid #D1D5DB;border-radius:14px;box-shadow:0 6px 18px rgba(0,0,0,.10)}
+  figcaption{font-size:13px;color:var(--mut);text-align:center;margin-top:6px;line-height:1.45}
+  a{color:var(--green)}
+  footer{margin-top:36px;padding-top:12px;border-top:1px solid var(--line);color:var(--mut);font-size:13px}
+  @media print{body{background:#fff}.hero{border-radius:0}h2{break-after:avoid}figure{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="nb">TÀI LIỆU NỘI BỘ — Cao su Huy Anh · không phát hành ra ngoài công ty</div>
+    <div class="kicker">App Hàng chèn · hướng dẫn 28/12/2026</div>
+    <h1>Xem một mã đã chèn bao nhiêu kg từng loại hàng chèn</h1>
+    <p>Dành cho bộ phận QS: lọc lịch sử chèn theo BAO TRONG, DKL, SVR… Vào app: <b>huyanhrubber.vn/m/kho/chen</b></p>
+  </div>
+
+  <div class="note warn"><b>Làm trước tiên:</b> đóng hẳn app (vuốt khỏi danh sách ứng dụng đang mở) rồi mở lại để máy nhận bản mới. Mở bằng trình duyệt thì tải lại trang.</div>
+
+  <div class="card">
+    <b>Tóm tắt</b>
+    <ul class="tight">
+      <li>Trang chính → <span class="btn">Lịch sử phiếu</span> → tab <b>Theo mã hàng</b> → chạm mã.</li>
+      <li>Khung <b>Lọc theo hàng chèn</b>: mỗi ô là một loại hàng đã chèn vào mã, ghi sẵn số kg và số lần.</li>
+      <li>Chạm một ô để xem riêng hàng đó, chạm thêm ô khác để cộng nhiều hàng. <span class="btn">Bỏ lọc</span> để về tổng cả mã.</li>
+    </ul>
+  </div>
+
+  <nav class="toc">
+    <a href="#mo"><span class="n">1</span>Mở lịch sử theo mã</a>
+    <a href="#mot"><span class="n">2</span>Chạm một hàng chèn</a>
+    <a href="#nhieu"><span class="n">3</span>Chọn nhiều hàng cùng lúc</a>
+    <a href="#giu"><span class="n">4</span>Bỏ lọc, đổi mã, mở phiếu</a>
+    <a href="#so"><span class="n">5</span>Số này là số gì</a>
+    <a href="#hoi"><span class="n">6</span>Hỏi nhanh</a>
+  </nav>
+
+  <h2 id="mo">1 · Mở lịch sử theo mã</h2>
+  <div class="card">
+    <ol class="steps">
+      <li>Ở trang chính Hàng chèn, bấm <span class="btn">Lịch sử phiếu</span> rồi chọn tab <b>Theo mã hàng</b>. Đang có lệnh chạy thì bấm luôn nút <span class="btn">Lịch sử chèn của mã</span> trên thẻ lệnh.</li>
+      <li>Chạm mã cần xem. Dấu ● là mã đang chạy. Nhiều mã thì gõ vào ô <b>Tìm mã…</b> hoặc bấm <span class="btn">Xem cả … mã</span>.</li>
+      <li>Ngay dưới các ô mã là khung <b>Lọc theo hàng chèn</b>. Mỗi ô là một loại hàng đã chèn vào mã này, ghi sẵn <b>số kg · số lần</b>, xếp từ nhiều kg đến ít. Cộng các ô lại đúng bằng số to ở ô tổng.
+        <figure>
+          <img src="hang-chen/25-loc-hang-chen-o-loc.jpeg" alt="Màn Lịch sử theo mã của mã VD-12: khung Lọc theo hàng chèn có bốn ô SVR, BAO TRONG, DKL, STD, bên dưới là ô Tổng đã chèn vào mã 5.820 kg">
+          <figcaption>Khung <b>Lọc theo hàng chèn</b> (khung đỏ) nằm ngay trên ô tổng. Ví dụ mã VD-12: 2.050 + 1.770 + 1.200 + 800 = 5.820 kg.</figcaption>
+        </figure></li>
+    </ol>
+  </div>
+  <div class="note info">Tên trên mỗi ô là <b>số lô</b> của lần chèn, tức chữ đứng sau ô pallet ở mỗi dòng L… (ví dụ <b>BAO TRONG</b>, <b>DKL</b>, <b>SVR</b>). Các lô ghi cùng chữ gộp chung một ô.</div>
+
+  <h2 id="mot">2 · Chạm một hàng chèn</h2>
+  <div class="card">
+    <ol class="steps">
+      <li>Chạm ô hàng cần xem, ví dụ <b>BAO TRONG</b>. Ô chuyển <b>xanh đậm</b>, góc trên khung hiện nút <span class="btn">Bỏ lọc</span>.</li>
+      <li>Ô tổng đổi tên thành <b>"Đã chèn BAO TRONG vào mã"</b>: số to là kg của riêng BAO TRONG. Số lần, số ngày, kg theo Bể Slap / Máy Mix, dòng cam "còn ở dây chuyền" và dòng "chưa ký xong" cũng chỉ tính BAO TRONG.</li>
+      <li>Dòng nhỏ <b>"Cả mã: … kg · … lần"</b> là tổng của cả mã, để so.</li>
+      <li>Danh sách bên dưới chỉ còn các lần chèn BAO TRONG, vẫn gom theo ngày ca và ca. Số kg ở đầu mỗi ca là kg BAO TRONG của ca đó.
+        <figure>
+          <img src="hang-chen/26-loc-hang-chen-mot-hang.jpeg" alt="Đã chạm BAO TRONG: ô BAO TRONG xanh đậm, nút Bỏ lọc, ô tổng ghi Đã chèn BAO TRONG vào mã 1.770 kg, Cả mã 5.820 kg 15 lần, danh sách còn L4 và L2 của ca 1">
+          <figcaption>Chạm <b>BAO TRONG</b>: mã VD-12 đã chèn 1.770 kg BAO TRONG trong 5 lần; cả mã là 5.820 kg.</figcaption>
+        </figure></li>
+    </ol>
+  </div>
+  <div class="note warn"><b>Số L không đánh lại khi lọc.</b> L1, L2… vẫn là thứ tự lấy của mã trong ca như lúc chưa lọc, nên sẽ thấy nhảy số (ví dụ L4 rồi L2). L3 là lần chèn hàng khác đang bị ẩn, không phải mất phiếu.</div>
+
+  <h2 id="nhieu">3 · Chọn nhiều hàng cùng lúc</h2>
+  <div class="card">
+    <p>Đang lọc một hàng, chạm thêm ô khác (ví dụ <b>DKL</b>) thì máy <b>cộng</b> các hàng đã chọn. Ô tổng ghi <b>"Đã chèn 2 hàng đã chọn vào mã"</b>, danh sách hiện các lần chèn của cả hai hàng.</p>
+    <figure>
+      <img src="hang-chen/27-loc-hang-chen-chon-nhieu.jpeg" alt="Chọn BAO TRONG và DKL: hai ô xanh đậm, ô tổng ghi Đã chèn 2 hàng đã chọn vào mã 2.970 kg, 8 lần">
+      <figcaption>BAO TRONG + DKL: 1.770 + 1.200 = 2.970 kg, 8 lần.</figcaption>
+    </figure>
+    <p>Chạm lại một ô đang xanh để bỏ riêng ô đó.</p>
+  </div>
+
+  <h2 id="giu">4 · Bỏ lọc, đổi mã, mở phiếu</h2>
+  <div class="card">
+    <ul class="tight">
+      <li><span class="btn">Bỏ lọc</span> ở góc trên khung lọc: về lại tổng cả mã.</li>
+      <li><b>Đổi sang mã khác</b>: bộ lọc vẫn giữ, tiện so cùng một loại hàng giữa các mã. Mã đó chưa chèn hàng đang chọn thì máy báo:
+        <div class="msg">Mã này chưa chèn BAO TRONG.</div>
+        và ô hàng đó hiện <b>0 kg</b> viền đứt. Bấm <span class="btn">Bỏ lọc</span> hoặc chạm hàng khác.</li>
+      <li><b>Chạm một dòng L…</b> để mở phiếu. Bấm nút Back của máy là về đúng màn đang lọc.</li>
+      <li>Lịch sử mở <b>ngay trên màn Lấy</b> (dòng "Lịch sử chèn" ở bước cân, chụp, ghi) chỉ xem tổng, <b>không có khung lọc</b>. Muốn lọc thì vào Lịch sử phiếu → Theo mã hàng.</li>
+    </ul>
+  </div>
+
+  <h2 id="so">5 · Số này là số gì</h2>
+  <div class="card">
+    <ul class="tight">
+      <li>Tính theo <b>số cân</b>: kg lấy trừ kg trả của mọi lần chưa hủy, kể cả lần còn ở dây chuyền (tạm tính theo kg lấy) và lần chưa ký xong. Phiếu chèn chung nhiều mã thì kg chia đều cho các mã.</li>
+      <li>Không quy ra bành. <b>Số kết sổ chính thức theo số bành vẫn do QC chốt</b>; màn này để theo dõi và đối chiếu, không thay số đó.</li>
+      <li>Màn <b>Tổng kết mã</b> chỉ cộng phiếu thủ kho đã nhận, nên có thể nhỏ hơn số ở đây.</li>
+    </ul>
+  </div>
+
+  <h2 id="hoi">6 · Hỏi nhanh</h2>
+  <div class="tbl"><table>
+    <thead><tr><th style="width:42%">Gặp</th><th>Làm gì</th></tr></thead>
+    <tbody>
+      <tr><td>Không thấy khung <b>Lọc theo hàng chèn</b></td><td>Đóng hẳn app rồi mở lại. Mã mới chèn <b>một loại hàng</b> thì không có khung lọc (không có gì để lọc). Lịch sử mở từ màn Lấy cũng không có: vào Lịch sử phiếu → Theo mã hàng.</td></tr>
+      <tr><td>Một loại hàng hiện thành hai ô (ví dụ <b>SVR</b> và <b>SVR 10</b>)</td><td>Các lô được ghi chữ khác nhau. Chạm cả hai ô để cộng chung. Khi nhập lô chèn lần sau nên ghi thống nhất một tên.</td></tr>
+      <tr><td>Máy báo <b>"Mã này chưa chèn …"</b></td><td>Mã đang xem không có loại hàng đó (bộ lọc được giữ từ mã xem trước). Bấm <b>Bỏ lọc</b>.</td></tr>
+      <tr><td>Lọc xong thấy số L nhảy (L4 rồi L2)</td><td>Bình thường: các lần chèn hàng khác đang ẩn.</td></tr>
+      <tr><td>Số kg khác sổ kết sổ của QC</td><td>Màn này theo số cân, sổ QC theo số bành. Lệch nhiều thì chạm từng dòng L… để soát phiếu.</td></tr>
+    </tbody>
+  </table></div>
+
+  <p>Cách đọc màn lịch sử theo mã: xem <a href="huong-dan-hang-chen-ca-va-lich-su.html#lichsu">trang cập nhật 21/12</a>. Cách lấy, trả, ký và Sổ pallet: xem <a href="huong-dan-hang-chen.html">hướng dẫn Hàng chèn đầy đủ</a>.</p>
+
+  <footer>Tài liệu nội bộ Cao su Huy Anh · Huy Anh ERP · Ảnh chụp giao diện ngày 28/12/2026; mã hàng, số kg và tên người trong ảnh là ví dụ.</footer>
+</div>
+</body>
+</html>

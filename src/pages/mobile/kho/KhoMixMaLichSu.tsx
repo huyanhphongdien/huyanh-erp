@@ -1,14 +1,18 @@
 // ============================================================================
 // KhoMixMaLichSu — lịch sử chèn của MỘT MÃ nguyên liệu trên điện thoại.
-//   · LichSuTheoMa  : chọn mã + lịch sử (tab "Theo mã" của màn Phiếu chèn)
+//   · LichSuTheoMa  : chọn mã + lọc theo hàng chèn + lịch sử (tab "Theo mã" của màn Phiếu chèn; hàng đang lọc nằm trên
+//                     địa chỉ trang ?hc=…, mở một phiếu rồi quay lại vẫn giữ)
 //   · MaLichSuTomTat: một dòng "đã chèn … lần · … kg" trên màn Lấy
-//   · MaLichSuSheet : lịch sử mở CHỒNG lên màn Lấy (không rời màn, không mất số cân / ảnh đang nhập)
+//   · MaLichSuSheet : lịch sử mở CHỒNG lên màn Lấy (không rời màn, không mất số cân / ảnh đang nhập) — không có ô lọc
 // File: src/pages/mobile/kho/KhoMixMaLichSu.tsx
 // ============================================================================
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { MIX_VI_TRI_LABELS, type MixViTri } from '../../../services/wms/mixService'
-import { mixMaLichSuService, kgCuaMa, theoCa, tomTatMa, type MaCoChen, type MixLanChen } from '../../../services/wms/mixMaLichSuService'
+import {
+  mixMaLichSuService, hangChenCua, hangChenCuaMa, kgCuaMa, khopHangChen, locNhomCa, theoCa, tomTatMa,
+  type MaCoChen, type MixLanChen,
+} from '../../../services/wms/mixMaLichSuService'
 import { rawLotService, RAW_LOT_TRANG_THAI_CHIP, RAW_LOT_TRANG_THAI_LABELS, type RawLotTrangThai } from '../../../services/wms/rawLotService'
 import { dichLoiHeThong } from '../../../utils/dichLoiHeThong'
 import { firstName } from '../opsUtil'
@@ -36,11 +40,43 @@ function useLichSu(facilityId: string, rawLotId: string) {
   return { rows, err, taiLai: useCallback(() => setLan((n) => n + 1), []) }
 }
 
-/** Thân lịch sử: tổng + từng lần chèn gom theo ca. `moPhieu` = chạm dòng thì mở phiếu (tắt khi đang chồng trên màn Lấy). */
-function MaLichSu({ facilityId, rawLotId, trangThai, moPhieu }: { facilityId: string; rawLotId: string; trangThai?: RawLotTrangThai | null; moPhieu: boolean }) {
+/** Lọc theo hàng chèn: mỗi hàng đã chèn vào mã một chip, ghi sẵn kg + số lần; chọn nhiều được (cộng lại).
+ *  Mã chỉ có một hàng chèn thì không có gì để lọc → ẩn (trừ khi đang chọn một hàng mà mã này không có). */
+function LocHangChen({ rows, chon, onChon }: { rows: MixLanChen[]; chon: string[]; onChon: (hc: string[]) => void }) {
+  const muc = useMemo(() => hangChenCuaMa(rows, chon), [rows, chon])
+  if (muc.length < 2 && !chon.length) return null
+  const bat = (ten: string) => onChon(chon.includes(ten) ? chon.filter((v) => v !== ten) : [...chon, ten])
+  return (
+    <section className="kmx-card" aria-label="Lọc theo hàng chèn" style={{ gap: 8, padding: '10px 12px' }}>
+      <div className="kmx-row" style={{ minHeight: 36 }}>
+        <span className="kmx-lbl">Lọc theo hàng chèn</span>
+        {chon.length
+          ? <button type="button" className="kmx-pill sm" style={{ height: 36 }} onClick={() => onChon([])}>Bỏ lọc</button>
+          : <span className="kmx-sm">chạm để lọc, chọn nhiều được</span>}
+      </div>
+      <div className="kmx-loc" role="group" aria-label="Hàng chèn">
+        {muc.map((m) => (
+          <button key={m.ten} type="button" className={[m.on ? 'on' : '', m.so_lan ? '' : 'nil'].filter(Boolean).join(' ')} aria-pressed={m.on} onClick={() => bat(m.ten)}>
+            {m.ten}<small>{fmtKg(m.kg)} kg · {m.so_lan} lần</small>
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+/** Thân lịch sử: (ô lọc hàng chèn) + tổng + từng lần chèn gom theo ca. `moPhieu` = chạm dòng thì mở phiếu (tắt khi đang chồng
+ *  trên màn Lấy). Có `onHcChon` thì hiện ô lọc; đang lọc thì ô tổng là của các hàng đã chọn, kèm tổng cả mã. */
+function MaLichSu({ facilityId, rawLotId, trangThai, moPhieu, hcChon, onHcChon }: {
+  facilityId: string; rawLotId: string; trangThai?: RawLotTrangThai | null; moPhieu: boolean
+  hcChon?: string[]; onHcChon?: (hc: string[]) => void
+}) {
   const { rows, err, taiLai } = useLichSu(facilityId, rawLotId)
-  const t = useMemo(() => tomTatMa(rows ?? []), [rows])
-  const nhom = useMemo(() => theoCa(rows ?? []), [rows])
+  const hc = onHcChon && hcChon?.length ? hcChon : null   // đang lọc thật
+  const rowsLoc = useMemo(() => (hc ? (rows ?? []).filter((x) => khopHangChen(x, hc)) : rows ?? []), [rows, hc])
+  const tCaMa = useMemo(() => tomTatMa(rows ?? []), [rows])
+  const t = useMemo(() => (hc ? tomTatMa(rowsLoc) : tCaMa), [hc, rowsLoc, tCaMa])
+  const nhom = useMemo(() => locNhomCa(theoCa(rows ?? []), hc ?? []), [rows, hc])
 
   if (err) return <div className="kmx-msg err" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}><span>{err}</span><button type="button" className="kmx-pill sm" onClick={taiLai}>Thử lại</button></div>
   if (!rows) return <><div className="kmx-skel" /><div className="kmx-skel" /></>
@@ -55,7 +91,7 @@ function MaLichSu({ facilityId, rawLotId, trangThai, moPhieu }: { facilityId: st
             <span className="kmx-mono" style={{ fontSize: 13, fontWeight: 800, color: '#0D2E25', background: '#E8F5F0', borderRadius: 8, padding: '1px 6px', flex: '0 0 auto' }}>L{so}</span>
             <span className="kmx-mono" style={{ fontSize: 13, fontWeight: 700, flex: '0 0 auto' }}>{hm(x.out_at)}</span>
             {x.pallet_code && <span className="kmx-hc">{x.pallet_code}</span>}
-            <span style={{ fontSize: 13, fontWeight: 600, color: '#0D2E25', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{x.lot_so_lo || x.lot_code}</span>
+            <span style={{ fontSize: 13, fontWeight: 600, color: '#0D2E25', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{hangChenCua(x)}</span>
           </span>
           <span className="kmx-sm">{[x.vi_tri ? MIX_VI_TRI_LABELS[x.vi_tri] : '', x.kg_return !== null && x.kg_return > 0 ? `lấy ${fmtKg(x.kg_out)} − trả ${fmtKg(x.kg_return)}` : '', chung ? `chung ${x.ma_ids.length} mã` : '', x.out_name ? firstName(x.out_name) : '', x.so_anh ? `${x.so_anh} ảnh` : ''].filter(Boolean).join(' · ')}</span>
         </span>
@@ -70,22 +106,34 @@ function MaLichSu({ facilityId, rawLotId, trangThai, moPhieu }: { facilityId: st
       : <div key={x.id} className="kmx-li">{than}</div>
   }
 
+  const tenLoc = !hc ? '' : hc.length === 1 ? hc[0] : `${hc.length} hàng đã chọn`
+
   return (
     <>
-      <section className="kmx-card hero" aria-label="Tổng đã chèn" style={{ gap: 6 }}>
-        <div className="kmx-row">
-          <span className="kmx-lbl">Tổng đã chèn vào mã</span>
-          {/* "trong" (Chưa có hàng) là tồn mủ của mã — đặt cạnh tổng đã chèn thì đọc nhầm là chưa chèn gì */}
-          {trangThai && trangThai !== 'trong' && <span className={`kmx-chip ${RAW_LOT_TRANG_THAI_CHIP[trangThai]}`}>{RAW_LOT_TRANG_THAI_LABELS[trangThai]}</span>}
+      {onHcChon && <LocHangChen rows={rows} chon={hcChon ?? []} onChon={onHcChon} />}
+
+      {hc && !rowsLoc.length ? (
+        <div className="kmx-card muted kmx-center" style={{ fontSize: 13, alignItems: 'center' }}>
+          <span>{hc.length === 1 ? `Mã này chưa chèn ${hc[0]}.` : 'Mã này chưa chèn hàng nào trong các hàng đã chọn.'}</span>
+          <button type="button" className="kmx-pill sm" onClick={() => onHcChon?.([])}>Bỏ lọc</button>
         </div>
-        <span className="kmx-num xl" style={{ color: '#1B4D3E' }}>{fmtKg(t.kg)} <span className="kmx-unit">kg</span></span>
-        <span className="kmx-md">{t.so_lan} lần · {t.so_ngay} ngày{t.kg_tra > 0 ? ` · lấy ${fmtKg(t.kg_lay)} − trả ${fmtKg(t.kg_tra)} kg` : ''}{t.lan_cuoi ? ` · lần cuối ${fmtDt(t.lan_cuoi)}` : ''}</span>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {(Object.keys(MIX_VI_TRI_LABELS) as MixViTri[]).filter((v) => t.theo_vi_tri[v] > 0).map((v) => <span key={v} className="kmx-chip mut">{MIX_VI_TRI_LABELS[v]} {fmtKg(t.theo_vi_tri[v])} kg</span>)}
-        </div>
-        {t.day_chuyen.so_lan > 0 && <span className="kmx-sm" style={{ color: '#B45309', fontWeight: 600 }}>{t.day_chuyen.so_lan} lần còn ở dây chuyền ({fmtKg(t.day_chuyen.kg)} kg, chưa trả) — đang tính theo kg lấy.</span>}
-        {t.cho_ky > 0 && <span className="kmx-sm">{t.cho_ky} lần đã trả nhưng chưa ký xong.</span>}
-      </section>
+      ) : (
+        <section className="kmx-card hero" aria-label={hc ? `Đã chèn ${tenLoc}` : 'Tổng đã chèn'} style={{ gap: 6 }}>
+          <div className="kmx-row">
+            <span className="kmx-lbl">{hc ? `Đã chèn ${tenLoc} vào mã` : 'Tổng đã chèn vào mã'}</span>
+            {/* "trong" (Chưa có hàng) là tồn mủ của mã — đặt cạnh tổng đã chèn thì đọc nhầm là chưa chèn gì */}
+            {trangThai && trangThai !== 'trong' && <span className={`kmx-chip ${RAW_LOT_TRANG_THAI_CHIP[trangThai]}`}>{RAW_LOT_TRANG_THAI_LABELS[trangThai]}</span>}
+          </div>
+          <span className="kmx-num xl" style={{ color: '#1B4D3E' }}>{fmtKg(t.kg)} <span className="kmx-unit">kg</span></span>
+          <span className="kmx-md">{t.so_lan} lần · {t.so_ngay} ngày{t.kg_tra > 0 ? ` · lấy ${fmtKg(t.kg_lay)} − trả ${fmtKg(t.kg_tra)} kg` : ''}{t.lan_cuoi ? ` · lần cuối ${fmtDt(t.lan_cuoi)}` : ''}</span>
+          {hc && <span className="kmx-sm">Cả mã: {fmtKg(tCaMa.kg)} kg · {tCaMa.so_lan} lần.</span>}
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {(Object.keys(MIX_VI_TRI_LABELS) as MixViTri[]).filter((v) => t.theo_vi_tri[v] > 0).map((v) => <span key={v} className="kmx-chip mut">{MIX_VI_TRI_LABELS[v]} {fmtKg(t.theo_vi_tri[v])} kg</span>)}
+          </div>
+          {t.day_chuyen.so_lan > 0 && <span className="kmx-sm" style={{ color: '#B45309', fontWeight: 600 }}>{t.day_chuyen.so_lan} lần còn ở dây chuyền ({fmtKg(t.day_chuyen.kg)} kg, chưa trả) — đang tính theo kg lấy.</span>}
+          {t.cho_ky > 0 && <span className="kmx-sm">{t.cho_ky} lần đã trả nhưng chưa ký xong.</span>}
+        </section>
+      )}
 
       {nhom.map((g) => (
         <section key={g.key} aria-label={`${nhanNgay(g.shift_date)} ${g.shift_name ?? ''}`} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -103,8 +151,9 @@ function MaLichSu({ facilityId, rawLotId, trangThai, moPhieu }: { facilityId: st
   )
 }
 
-/** Tab "Theo mã": chạm chọn mã (đang chạy đứng đầu) rồi xem lịch sử */
-export function LichSuTheoMa({ facilityId, maChon, onChon }: { facilityId: string; maChon: string | null; onChon: (rawLotId: string) => void }) {
+/** Tab "Theo mã": chạm chọn mã (đang chạy đứng đầu) rồi xem lịch sử. Hàng chèn đang lọc giữ nguyên khi đổi mã
+ *  (so một loại hàng qua nhiều mã). */
+export function LichSuTheoMa({ facilityId, maChon, hcChon, onDoi }: { facilityId: string; maChon: string | null; hcChon: string[]; onDoi: (ma: string, hc: string[]) => void }) {
   const [ds, setDs] = useState<MaCoChen[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [tim, setTim] = useState('')
@@ -131,7 +180,7 @@ export function LichSuTheoMa({ facilityId, maChon, onChon }: { facilityId: strin
         {ds.length > 6 && <input className="kmx-text kmx-mono" style={{ textTransform: 'uppercase' }} placeholder="Tìm mã…" value={tim} onChange={(e) => setTim(e.target.value)} aria-label="Tìm mã" />}
         <div className="kmx-seg">
           {hien.map((x) => (
-            <button key={x.raw_lot_id} type="button" className={x.raw_lot_id === chon.raw_lot_id ? 'on' : ''} style={{ height: 'auto', minHeight: 48, padding: '5px 10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0 }} onClick={() => { onChon(x.raw_lot_id); setTim('') }}>
+            <button key={x.raw_lot_id} type="button" className={x.raw_lot_id === chon.raw_lot_id ? 'on' : ''} style={{ height: 'auto', minHeight: 48, padding: '5px 10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0 }} onClick={() => { onDoi(x.raw_lot_id, hcChon); setTim('') }}>
               <span className="kmx-mono" style={{ fontWeight: 800 }}>{x.trang_thai === 'dang_chay' ? '● ' : ''}{x.ma}</span>
               <span style={{ fontSize: 11, fontWeight: 500, opacity: 0.8 }}>{x.so_lan ? `${fmtKg(x.kg)} kg` : 'chưa chèn'}</span>
             </button>
@@ -143,7 +192,7 @@ export function LichSuTheoMa({ facilityId, maChon, onChon }: { facilityId: strin
           {!q && ds.length > 6 && <button type="button" className="kmx-pill sm" onClick={() => setMoHet((v) => !v)}>{moHet ? 'Thu gọn' : `Xem cả ${ds.length} mã`}</button>}
         </div>
       </section>
-      <MaLichSu key={chon.raw_lot_id} facilityId={facilityId} rawLotId={chon.raw_lot_id} trangThai={chon.trang_thai} moPhieu />
+      <MaLichSu key={chon.raw_lot_id} facilityId={facilityId} rawLotId={chon.raw_lot_id} trangThai={chon.trang_thai} moPhieu hcChon={hcChon} onHcChon={(hc) => onDoi(chon.raw_lot_id, hc)} />
     </>
   )
 }

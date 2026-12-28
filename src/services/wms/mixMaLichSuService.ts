@@ -81,6 +81,38 @@ export function theoCa(ds: MixLanChen[]): NhomCa[] {
   }))
 }
 
+// ---- Lọc theo HÀNG CHÈN (điện thoại, 28/12/2026) — lọc phía máy trên các lần chèn đã nạp của MỘT mã ----
+/** Tên hàng chèn của một lần chèn = số lô thủ kho ghi (BAO TRONG, DKL, SVR, STD…), chưa ghi thì mã lô — đúng chữ in trên dòng
+ *  lịch sử. Cùng tên ở nhiều lô thật (vd BAO TRONG ở 2 lô) gộp làm một: xưởng gọi theo loại hàng, không theo mã lô. */
+export const hangChenCua = (x: MixLanChen): string => x.lot_so_lo || x.lot_code
+/** Không chọn hàng nào = không lọc; chọn nhiều = lấy cả các hàng đó */
+export const khopHangChen = (x: MixLanChen, chon: readonly string[]): boolean => !chon.length || chon.includes(hangChenCua(x))
+export interface HangChenMuc { ten: string; kg: number; so_lan: number; on: boolean }
+
+/** Các hàng chèn đã chèn vào mã, nhiều kg trước; thêm hàng đang chọn mà mã này không có (0 kg — đổi mã vẫn bỏ chọn được) */
+export function hangChenCuaMa(ds: MixLanChen[], chon: readonly string[]): HangChenMuc[] {
+  const m = new Map<string, { kg: number; so_lan: number }>()
+  for (const x of ds) {
+    const ten = hangChenCua(x)
+    const a = m.get(ten) ?? { kg: 0, so_lan: 0 }
+    a.kg += kgCuaMa(x); a.so_lan += 1
+    m.set(ten, a)
+  }
+  for (const ten of chon) if (!m.has(ten)) m.set(ten, { kg: 0, so_lan: 0 })
+  return [...m.entries()]
+    .map(([ten, a]) => ({ ten, kg: r2(a.kg), so_lan: a.so_lan, on: chon.includes(ten) }))
+    .sort((p, q) => q.kg - p.kg || p.ten.localeCompare(q.ten, 'vi'))
+}
+
+/** Lọc các nhóm ca đã đánh số theo hàng chèn: GIỮ số L của lần chèn trong ca như lúc không lọc, bỏ nhóm rỗng, tính lại kg nhóm */
+export function locNhomCa(nhom: NhomCa[], chon: readonly string[]): NhomCa[] {
+  if (!chon.length) return nhom
+  return nhom.map((g) => {
+    const items = g.items.filter((i) => khopHangChen(i.lan, chon))
+    return { ...g, items, kg: r2(items.reduce((s, i) => s + kgCuaMa(i.lan), 0)) }
+  }).filter((g) => g.items.length)
+}
+
 export const mixMaLichSuService = {
   /** Mọi lần chèn (chưa huỷ) vào một mã — gồm cả lần chèn chung nhiều mã */
   async lichSu(facilityId: string, rawLotId: string): Promise<MixLanChen[]> {

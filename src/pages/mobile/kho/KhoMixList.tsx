@@ -1,6 +1,6 @@
 // ============================================================================
 // KhoMixList — danh sách / lịch sử phiếu chèn trên điện thoại: theo ngày, theo trạng thái, theo lô;
-//   tab "Theo mã hàng" (?view=ma&ma=…) = lịch sử chèn của một mã nguyên liệu (KhoMixMaLichSu).
+//   tab "Theo mã hàng" (?view=ma&ma=…&hc=…) = lịch sử chèn của một mã nguyên liệu (KhoMixMaLichSu), `hc` (lặp) = hàng chèn đang lọc.
 // File: src/pages/mobile/kho/KhoMixList.tsx · Route: /m/kho/chen/phieu
 // ============================================================================
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -22,6 +22,7 @@ export default function KhoMixList() {
   const [sp, setSp] = useSearchParams()
   const lotId = sp.get('lot')
   const theoMa = !lotId && sp.get('view') === 'ma'
+  const hcChon = useMemo(() => [...new Set(sp.getAll('hc').filter(Boolean))], [sp])   // hàng chèn đang lọc (tab Theo mã)
   const { facilities, facilityId, facility, setFacilityId } = useKhoFacility()
   const [filter, setFilter] = useState<Filter>(lotId ? 'mo' : 'ngay')
   const [date, setDate] = useState(todayLocal())
@@ -74,7 +75,7 @@ export default function KhoMixList() {
             <button type="button" role="tab" aria-selected={theoMa} className={theoMa ? 'on' : ''} onClick={() => setSp({ view: 'ma' }, { replace: true })}>Theo mã hàng</button>
           </div>
         )}
-        {theoMa ? (facilityId ? <LichSuTheoMa key={facilityId} facilityId={facilityId} maChon={sp.get('ma')} onChon={(ma) => setSp({ view: 'ma', ma }, { replace: true })} /> : <div className="kmx-skel" />) : (
+        {theoMa ? (facilityId ? <LichSuTheoMa key={facilityId} facilityId={facilityId} maChon={sp.get('ma')} hcChon={hcChon} onDoi={(ma, hc) => setSp({ view: 'ma', ma, hc }, { replace: true })} /> : <div className="kmx-skel" />) : (
         <>
         {err && <div className="kmx-msg err">{err}</div>}
         {lotId ? (
